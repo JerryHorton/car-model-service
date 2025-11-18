@@ -1,6 +1,6 @@
 package cn.cug.sxy.domain.series.adapter.event;
 
-import cn.cug.sxy.types.event.BaseEvent;
+import cn.cug.sxy.middeware.model.BaseEvent;
 import lombok.Data;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;

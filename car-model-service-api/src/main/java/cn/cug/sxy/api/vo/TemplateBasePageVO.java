@@ -1,9 +1,7 @@
 package cn.cug.sxy.api.vo;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.io.Serializable;
 import java.util.List;
@@ -15,31 +13,16 @@ import java.util.List;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class TemplateBasePageVO implements Serializable {
+public class TemplateBasePageVO extends BasePageVO implements Serializable {
 
     /**
      * 模板列表
      */
     private List<TemplateBaseVO> templates;
-    /**
-     * 总记录数
-     */
-    private Long total;
-    /**
-     * 当前页码
-     */
-    private Integer pageNo;
-    /**
-     * 每页条数
-     */
-    private Integer pageSize;
-    /**
-     * 总页数
-     */
-    private Integer totalPages;
 
 }

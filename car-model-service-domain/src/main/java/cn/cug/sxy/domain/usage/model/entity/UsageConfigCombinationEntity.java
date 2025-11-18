@@ -39,11 +39,6 @@ public class UsageConfigCombinationEntity {
      */
     private String combinationName;
     /**
-     * 排序序号
-     * 用于控制组合的显示顺序
-     */
-    private Integer sortOrder;
-    /**
      * 配置项ID列表
      * 组合内的所有配置项，它们之间是AND关系
      * 注意：这个字段在持久化时不直接存储，而是通过明细表管理
@@ -69,16 +64,14 @@ public class UsageConfigCombinationEntity {
      *
      * @param usageId         用法ID
      * @param combinationName 组合名称
-     * @param sortOrder       排序序号
      * @param configItemIds   配置项ID列表
      * @return 用法配置组合实体
      */
     public static UsageConfigCombinationEntity create(UsageId usageId, String combinationName,
-                                                      Integer sortOrder, List<ConfigItemId> configItemIds) {
+                                                      List<ConfigItemId> configItemIds) {
         return UsageConfigCombinationEntity.builder()
                 .usageId(usageId)
                 .combinationName(combinationName)
-                .sortOrder(sortOrder != null ? sortOrder : 0)
                 .configItemIds(configItemIds)
                 .createdTime(LocalDateTime.now())
                 .updatedTime(LocalDateTime.now())
@@ -89,14 +82,10 @@ public class UsageConfigCombinationEntity {
      * 更新组合信息
      *
      * @param combinationName 组合名称
-     * @param sortOrder       排序序号
      */
-    public void updateInfo(String combinationName, Integer sortOrder) {
+    public void updateInfo(String combinationName) {
         if (combinationName != null) {
             this.combinationName = combinationName;
-        }
-        if (sortOrder != null) {
-            this.sortOrder = sortOrder;
         }
         this.updatedTime = LocalDateTime.now();
     }

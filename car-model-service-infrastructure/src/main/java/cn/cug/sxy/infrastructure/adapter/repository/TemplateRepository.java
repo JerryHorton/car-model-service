@@ -2,20 +2,25 @@ package cn.cug.sxy.infrastructure.adapter.repository;
 
 import cn.cug.sxy.domain.structure.adapter.repository.ITemplateRepository;
 import cn.cug.sxy.domain.structure.model.entity.StructureTemplateEntity;
+import cn.cug.sxy.domain.structure.model.valobj.NodeType;
+import cn.cug.sxy.infrastructure.dao.ISystemCategoryDao;
+import cn.cug.sxy.infrastructure.dao.ISystemGroupDao;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.domain.structure.model.valobj.StructureTemplatePageVO;
 import cn.cug.sxy.domain.structure.model.valobj.TemplateCode;
 import cn.cug.sxy.domain.structure.model.valobj.TemplateId;
-import cn.cug.sxy.infrastructure.converter.TemplateStructureConverter;
+import cn.cug.sxy.infrastructure.dao.converter.TemplateStructureConverter;
 import cn.cug.sxy.infrastructure.dao.ITemplateStructureDao;
 import cn.cug.sxy.infrastructure.dao.po.TemplateStructurePO;
 import cn.cug.sxy.infrastructure.redis.IRedisService;
 import cn.cug.sxy.types.common.Constants;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
+import org.redisson.api.RLock;
 import org.springframework.stereotype.Repository;
 
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @version 1.0
@@ -240,8 +245,56 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (templateId == null) {
             return 0;
         }
+        // 先清除相关缓存
+        clearRelationCache(templateId);
 
-        return updateStatus(templateId, Status.DELETED);
+        return templateStructureDao.deleteById(templateId.getId());
+    }
+
+    @Override
+    public boolean occupyAtomic(TemplateId templateId, String editor) {
+        if (templateId == null || editor == null) {
+            return false;
+        }
+        String lockKey = Constants.RedisKey.EDIT_TEMPLATE_LOCK_KEY + templateId.getId();
+        RLock lock = redisService.getLock(lockKey);
+        try {
+            // 尝试获取锁，超时时间为3秒
+            boolean isLocked = lock.tryLock(3, 3, TimeUnit.SECONDS);
+            if (isLocked) {
+                Optional<StructureTemplateEntity> templateOpt = findById(templateId);
+                if (templateOpt.isEmpty()) {
+                    return false;
+                }
+                StructureTemplateEntity template = templateOpt.get();
+                // 如果已被其他人占用，返回 false
+                if (template.getCurrentEditor() != null && !editor.equals(template.getCurrentEditor())) {
+                    return false;
+                }
+                // 未被占用或已被当前编辑人占用
+                return editor.equals(template.getCurrentEditor()) || updateCurrentEditor(templateId, editor) != 0;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (lock.isLocked() && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+
+        return false;
+    }
+
+    @Override
+    public int removeEditor(TemplateId templateId, String editor) {
+        return templateStructureDao.removeEditor(templateId.getId(), editor);
+    }
+
+    private int updateCurrentEditor(TemplateId templateId, String editor) {
+        if (templateId == null || editor == null) {
+            return 0;
+        }
+        return templateStructureDao.updateCurrentEditor(templateId.getId(), editor);
     }
 
     /**

@@ -2,13 +2,10 @@ package cn.cug.sxy.domain.part.model.entity;
 
 import cn.cug.sxy.domain.part.model.valobj.PartCode;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
+import cn.cug.sxy.types.common.BaseEntity;
 import cn.cug.sxy.types.enums.Status;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-import java.time.LocalDateTime;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -16,11 +13,13 @@ import java.time.LocalDateTime;
  * @Description 备件实体
  * @Author jerryhotton
  */
+
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class PartEntity {
+public class PartEntity extends BaseEntity {
 
     /**
      * 备件ID
@@ -35,26 +34,9 @@ public class PartEntity {
      */
     private String name;
     /**
-     * 状态
-     */
-    private Status status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
      * 备注
      */
     private String remark;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
     /**
      * 创建备件
@@ -100,21 +82,21 @@ public class PartEntity {
      * 启用备件
      */
     public void enable() {
-        this.status = Status.ENABLED;
+        this.setStatus(Status.ENABLED);
     }
 
     /**
      * 禁用备件
      */
     public void disable() {
-        this.status = Status.DISABLED;
+        this.setStatus(Status.DISABLED);
     }
 
     /**
      * 删除备件
      */
     public void delete() {
-        this.status = Status.DELETED;
+        this.setStatus(Status.DELETED);
     }
 
 }

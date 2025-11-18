@@ -19,13 +19,13 @@ import java.util.List;
 public class UsageConfigCombinationSpec {
 
     /**
+     * 用法配置组合ID（更新时必填）
+     */
+    private final Long combinationId;
+    /**
      * 组合名称
      */
     private final String combinationName;
-    /**
-     * 排序序号
-     */
-    private final Integer sortOrder;
     /**
      * 配置项ID列表
      */
@@ -38,7 +38,6 @@ public class UsageConfigCombinationSpec {
      */
     public boolean isValid() {
         return StringUtils.isNotBlank(combinationName) &&
-                sortOrder != null &&
                 configItemIds != null && !configItemIds.isEmpty();
     }
 

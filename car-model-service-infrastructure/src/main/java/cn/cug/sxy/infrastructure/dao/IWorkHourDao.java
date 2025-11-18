@@ -1,7 +1,9 @@
 package cn.cug.sxy.infrastructure.dao;
 
+import cn.cug.sxy.infrastructure.dao.po.PartHourPO;
 import cn.cug.sxy.infrastructure.dao.po.WorkHourPO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -92,4 +94,51 @@ public interface IWorkHourDao {
      * @return 是否存在
      */
     boolean existsByCode(String code);
+
+
+    /**
+     * 根据工时ID和编辑人查询工时记录
+     *
+     * @param id     工时ID
+     * @param editor 编辑人
+     * @return 工时PO
+     */
+    WorkHourPO selectByIdAndEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 清除工时的编辑人
+     *
+     * @param id     工时ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int removeEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 更新工时当前编辑人
+     *
+     * @param id     工时ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int updateCurrentEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 根据用法ID、状态和工时代码查询主工时记录列表
+     *
+     * @param usageId     用法 ID
+     * @param status      状态
+     * @param codeKeyword 工时代码关键词
+     * @return 工时PO列表
+     */
+    List<WorkHourPO> selectMainWorkHoursByCondition(@Param("usageId") Long usageId, @Param("status") String status, @Param("codeKeyword") String codeKeyword);
+
+    /**
+     * 根据备件ID查询主工时记录列表
+     *
+     * @param partId 备件ID
+     * @return 工时PO列表
+     */
+    List<WorkHourPO> selectMainByPartId(@Param("partId") Long partId);
+
 }

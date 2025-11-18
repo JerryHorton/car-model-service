@@ -31,13 +31,13 @@ public class UsageEntity {
      */
     private String usageName;
     /**
+     * 业务ID
+     */
+    private String bizId;
+    /**
      * 爆炸图URL
      */
     private String explodedViewImg;
-    /**
-     * 下载URL
-     */
-    private String downloadUrl;
     /**
      * 状态
      */
@@ -58,15 +58,14 @@ public class UsageEntity {
     /**
      * 创建用法
      *
-     * @param usageName       用法名称
-     * @param explodedViewImg 爆炸图URL
-     * @param creator         创建人
+     * @param usageName 用法名称
+     * @param creator   创建人
      * @return 用法实体
      */
-    public static UsageEntity create(String usageName, String explodedViewImg, String creator) {
+    public static UsageEntity create(String bizId, String usageName, String creator) {
         return UsageEntity.builder()
+                .bizId(bizId)
                 .usageName(usageName)
-                .explodedViewImg(explodedViewImg)
                 .status(Status.ENABLED)
                 .creator(creator)
                 .createdTime(LocalDateTime.now())

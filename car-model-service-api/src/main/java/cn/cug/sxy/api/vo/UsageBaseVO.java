@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
+import java.time.LocalDateTime;
 
 /**
  * @version 1.0
@@ -33,12 +34,16 @@ public class UsageBaseVO implements Serializable {
      */
     private String explodedViewImg;
     /**
-     * 下载URL
-     */
-    private String downloadUrl;
-    /**
      * 状态
      */
     private String status;
+    /**
+     * 创建时间
+     */
+    private LocalDateTime createdTime;
+     /**
+      * 更新时间
+      */
+    private LocalDateTime updatedTime;
 
 }

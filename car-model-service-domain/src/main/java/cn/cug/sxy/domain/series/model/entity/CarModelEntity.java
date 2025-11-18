@@ -2,16 +2,15 @@ package cn.cug.sxy.domain.series.model.entity;
 
 import cn.cug.sxy.domain.series.model.valobj.ModelCode;
 import cn.cug.sxy.domain.series.model.valobj.ModelId;
-import cn.cug.sxy.domain.series.model.valobj.ModelStatus;
 import cn.cug.sxy.domain.series.model.valobj.PowerType;
 import cn.cug.sxy.domain.series.model.valobj.Brand;
 import cn.cug.sxy.domain.series.model.valobj.SeriesId;
+import cn.cug.sxy.types.enums.Status;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.Objects;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * @version 1.0
@@ -47,9 +46,9 @@ public class CarModelEntity {
      */
     private PowerType powerType;
     /**
-     * 车型状态，包括"待发布"、"已发布"、"废止"三种状态
+     * 车型状态，包括"启用"、"禁用"、"删除"三种状态
      */
-    private ModelStatus status;
+    private Status status;
     /**
      * 车型系列ID
      */
@@ -59,24 +58,41 @@ public class CarModelEntity {
      */
     private String iconPath;
     /**
-     * 车型图标文件下载路径
+     * 业务ID（标识图标文件上传任务）
      */
-    private String downloadUrl;
+    private String bizId;
     /**
      * 车型描述
      */
     private String description;
+    /**
+     * 创建人
+     */
+    private String creator;
+    /**
+     * 当前编辑人
+     */
+    private String currentEditor;
+    /**
+     * 编辑状态
+     */
+    private String editStatus;
 
     public static CarModelEntity create(
+            String bizId,
             ModelCode modelCode,
             Brand brand,
             PowerType powerType,
             SeriesId seriesId,
             String modelName,
             String iconPath,
-            String description) {
+            String description,
+            String creator) {
 
         // 验证必填字段
+        if (bizId == null || bizId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Biz ID is required");
+        }
         if (modelCode == null) {
             throw new IllegalArgumentException("Model code is required");
         }
@@ -94,41 +110,54 @@ public class CarModelEntity {
         }
 
         return CarModelEntity.builder()
+                .bizId(bizId)
                 .modelCode(modelCode)
                 .brand(brand)
                 .powerType(powerType)
-                .status(ModelStatus.PENDING) // 新创建的车型默认为待发布状态
+                .status(Status.ENABLED) // 新创建的车型默认为可用状态
                 .seriesId(seriesId)
                 .modelName(modelName)
                 .iconPath(iconPath)
                 .description(description)
+                .creator(creator)
+                .editStatus("NORMAL")
+                .currentEditor(null)
                 .build();
+    }
+
+    /**
+     * 更新车型信息
+     */
+    public void update(String modelCode, String modelName, String powerType, String status, String description, String bizId) {
+        this.modelCode = StringUtils.isBlank(modelCode) ? this.modelCode : new ModelCode(modelCode);
+        this.modelName = modelName;
+        this.powerType = StringUtils.isBlank(powerType) ? this.powerType : PowerType.fromCode(powerType);
+        this.status = StringUtils.isBlank(status) ? this.status : Status.fromCode(status);
+        this.description = description;
+        this.bizId = bizId;
     }
 
     /**
      * 发布车型
      * 只有待发布状态的车型才能发布
      */
-    public void publish() {
-        this.status = this.status.publish();
+    public void enable() {
+        this.status = Status.ENABLED;
     }
 
     /**
-     * 废止车型
-     * 只有已发布状态的车型才能废止
+     * 禁用车型
+     * 只有启用状态的车型才能禁用
      */
-    public void deprecate() {
-        this.status = this.status.deprecate();
+    public void disable() {
+        this.status = Status.DISABLED;
     }
 
     /**
-     * 判断车型是否可以删除
-     * 只有待发布状态的车型才能删除
-     *
-     * @return 是否可以删除
+     * 删除车型
      */
-    public boolean canDelete() {
-        return Objects.equals(this.status, ModelStatus.PENDING);
+    public void delete() {
+        this.status = Status.DELETED;
     }
 
 }

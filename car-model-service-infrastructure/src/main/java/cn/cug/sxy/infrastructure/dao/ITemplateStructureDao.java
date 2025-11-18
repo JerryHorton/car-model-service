@@ -2,6 +2,7 @@ package cn.cug.sxy.infrastructure.dao;
 
 import cn.cug.sxy.infrastructure.dao.po.TemplateStructurePO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -117,5 +118,31 @@ public interface ITemplateStructureDao {
      * @return 存在的记录数
      */
     int countByTemplateCodeAndVersion(TemplateStructurePO templateStructurePO);
+
+    /**
+     * 根据ID删除模板
+     *
+     * @param id 模板ID
+     * @return 影响的行数
+     */
+    int deleteById(Long id);
+
+    /**
+     * 清除模板编辑人
+     *
+     * @param id     模板ID
+     * @param editor 编辑人
+     * @return 更新的记录数
+     */
+    int removeEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 更新模板当前编辑人
+     *
+     * @param id     模板ID
+     * @param editor 编辑人
+     * @return 更新的记录数
+     */
+    int updateCurrentEditor(@Param("id") Long id, @Param("editor") String editor);
 
 }

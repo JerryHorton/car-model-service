@@ -1,12 +1,9 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 /**
  * @version 1.0
@@ -15,64 +12,44 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class WorkHourPO {
-
-    /**
-     * 主键ID
-     */
-    private Long id;
+public class WorkHourPO extends BasePO {
 
     /**
      * 父ID（主工时）
      */
     private Long parentId;
-
     /**
      * 工时代码
      */
     private String code;
-
+    /**
+     * 备件ID
+     */
+    private Long partId;
+    /**
+     * 用法ID
+     */
+    private Long usageId;
     /**
      * 工时描述
      */
     private String description;
-
     /**
      * 标准工时（小时）
      */
     private BigDecimal standardHours;
-
     /**
      * 工时类型
      */
     private String type;
-
     /**
      * 步骤顺序号（主工时可为NULL，子工时需填写）
      */
     private Integer stepOrder;
 
-    /**
-     * 状态
-     */
-    private String status;
-
-    /**
-     * 创建人
-     */
-    private String creator;
-
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 }

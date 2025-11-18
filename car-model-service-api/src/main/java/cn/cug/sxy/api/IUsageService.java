@@ -52,7 +52,7 @@ public interface IUsageService {
     Response<UsageDetailVO> getUsageDetail(Long usageId);
 
     /**
-     * 更新用法
+     * 更新用法信息
      *
      * @param requestDTO 更新请求DTO
      * @return 更新结果

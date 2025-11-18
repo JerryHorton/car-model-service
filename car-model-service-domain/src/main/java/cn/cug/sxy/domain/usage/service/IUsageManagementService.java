@@ -1,7 +1,7 @@
 package cn.cug.sxy.domain.usage.service;
 
 import cn.cug.sxy.domain.usage.model.aggregate.UsageAggregate;
-import cn.cug.sxy.domain.usage.model.entity.UsageConfigCombinationEntity;
+import cn.cug.sxy.domain.usage.model.entity.UsageDetailEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageCreationAggregate;
 import cn.cug.sxy.domain.usage.model.entity.UsageEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageConfigCombinationSpec;
@@ -9,6 +9,7 @@ import cn.cug.sxy.domain.usage.model.valobj.UsageId;
 import org.springframework.web.multipart.MultipartFile;
 import cn.cug.sxy.types.exception.AppException;
 
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -27,18 +28,19 @@ public interface IUsageManagementService {
      *
      * @param instanceId        实例ID
      * @param parentGroupNodeId 父GROUP节点ID
-     * @param groupId           归属系统分组ID
      * @param usageName         用法名称
-     * @param explodedViewFile  爆炸图
+     * @param explodedViewFile  爆炸图文件
+     * @param bizId             爆炸图上传业务ID
+     * @param sortOrder         排序序号
      * @param creator           创建人
      * @param combinationSpecs  配置组合列表
      * @return 用法聚合对象
      * @throws IllegalArgumentException 当参数无效时
      * @throws AppException             当配置项不存在或业务规则违反时
      */
-    UsageCreationAggregate createUsage(Long instanceId, Long parentGroupNodeId, Long groupId,
-                                       String usageName, MultipartFile explodedViewFile, Integer sortOrder,
-                                       String creator, List<UsageConfigCombinationSpec> combinationSpecs);
+    UsageCreationAggregate createUsage(Long instanceId, Long parentGroupNodeId,
+                                       String usageName, MultipartFile explodedViewFile, String bizId,
+                                       Integer sortOrder, String creator, List<UsageConfigCombinationSpec> combinationSpecs);
 
     /**
      * 更新用法及其配置组合
@@ -49,14 +51,13 @@ public interface IUsageManagementService {
      * @param usageId          用法ID
      * @param usageName        新的用法名称
      * @param explodedViewFile 新的爆炸图文件（可选，null表示不更新爆炸图）
-     * @param groupId          系统分组ID（用于生成文件路径）
      * @param combinationSpecs 新的配置组合列表（null表示不更新配置组合）
      * @return 更新后的用法聚合对象
      * @throws IllegalArgumentException 当参数无效时
      * @throws AppException             当用法不存在或配置项不存在时
      */
     UsageAggregate updateUsage(UsageId usageId, String usageName,
-                               MultipartFile explodedViewFile, Long groupId,
+                               MultipartFile explodedViewFile,
                                List<UsageConfigCombinationSpec> combinationSpecs);
 
     /**
@@ -94,18 +95,7 @@ public interface IUsageManagementService {
      * @param usageId 用法ID
      * @return 用法详情（可能为空）
      */
-    List<UsageConfigCombinationEntity> findUsageDetail(UsageId usageId);
-
-    /**
-     * 更新用法状态
-     * <p>
-     * 启用或禁用用法
-     *
-     * @param usageId 用法ID
-     * @param enabled 是否启用
-     * @return 更新后的用法实体
-     */
-    UsageEntity updateUsageStatus(UsageId usageId, boolean enabled);
+    UsageDetailEntity findUsageDetail(UsageId usageId);
 
     /**
      * 删除用法
@@ -129,17 +119,6 @@ public interface IUsageManagementService {
      * @throws IllegalArgumentException 当参数无效时
      */
     boolean restoreUsage(UsageId usageId);
-
-    /**
-     * 获取用法的配置组合描述
-     * <p>
-     * 生成用法配置逻辑的可读描述
-     * 例如："电池包容量：39kWh || (电池包容量：43kWh && 后电机型号：Tz220XSP01)"
-     *
-     * @param usageId 用法ID
-     * @return 配置逻辑描述
-     */
-    String getUsageConfigDescription(UsageId usageId);
 
     /**
      * 验证用法配置组合的有效性

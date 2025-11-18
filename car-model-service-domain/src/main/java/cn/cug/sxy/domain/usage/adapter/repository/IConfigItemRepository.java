@@ -108,4 +108,22 @@ public interface IConfigItemRepository {
      */
     int deleteByCategoryId(ConfigCategoryId categoryId);
 
+    /**
+     * 原子地占用编辑锁
+     *
+     * @param itemId 配置项ID
+     * @param editor 编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(ConfigItemId itemId, String editor);
+
+    /**
+     * 清除编辑人
+     *
+     * @param itemId 配置项ID
+     * @param editor 编辑人
+     * @return 更新的记录数
+     */
+    int clearEditor(Long itemId, String editor);
+
 }

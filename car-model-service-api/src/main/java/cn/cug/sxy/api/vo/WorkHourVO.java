@@ -6,8 +6,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.List;
 
 /**
  * @version 1.0
@@ -34,6 +32,10 @@ public class WorkHourVO {
      * 工时代码
      */
     private String code;
+     /**
+     * 用法ID
+     */
+    private Long usageId;
     /**
      * 工时描述
      */

@@ -165,7 +165,7 @@ public class InstanceService implements IInstanceService {
         StructureInstanceNodeEntity node;
         if (parentNodeId == null) {
             // 生成节点编码
-            String nodeCode = generateNodeCode(instanceId, null, nodeType);
+            String nodeCode = generateNodeCode(nodeType);
             // 创建根节点
             node = StructureInstanceNodeEntity.createRoot(
                     instanceId, nodeType, nodeCode, nodeName, nodeNameEn, sortOrder, creator);
@@ -187,7 +187,7 @@ public class InstanceService implements IInstanceService {
             }
             StructureInstanceNodeEntity parentNode = parentNodeOpt.get();
             // 生成节点编码
-            String nodeCode = generateNodeCode(instanceId, parentNodeId, nodeType);
+            String nodeCode = generateNodeCode(nodeType);
             // 创建子节点
             node = StructureInstanceNodeEntity.createChild(
                     instanceId, parentNodeId, nodeType, nodeCode, nodeName, nodeNameEn, sortOrder, creator);
@@ -533,11 +533,8 @@ public class InstanceService implements IInstanceService {
             return null;
         }
         Optional<StructureInstanceEntity> structureInstanceEntityOpt = instanceRepository.findById(instanceId);
-        if (!structureInstanceEntityOpt.isPresent()) {
-            return null;
-        }
 
-        return structureInstanceEntityOpt.get();
+        return structureInstanceEntityOpt.orElse(null);
     }
 
     @Override
@@ -546,11 +543,8 @@ public class InstanceService implements IInstanceService {
             return null;
         }
         Optional<StructureInstanceNodeEntity> structureInstanceNodeEntityOpt = instanceNodeRepository.findById(nodeId);
-        if (!structureInstanceNodeEntityOpt.isPresent()) {
-            return null;
-        }
 
-        return structureInstanceNodeEntityOpt.get();
+        return structureInstanceNodeEntityOpt.orElse(null);
     }
 
     @Override
@@ -645,7 +639,7 @@ public class InstanceService implements IInstanceService {
         // 先复制所有根节点
         List<StructureTemplateNodeEntity> rootNodes = templateNodes.stream()
                 .filter(node -> node.getParentId() == null)
-                .collect(Collectors.toList());
+                .toList();
         for (StructureTemplateNodeEntity rootNode : rootNodes) {
             StructureInstanceNodeEntity newRootNode = StructureInstanceNodeEntity.createRoot(
                     instanceId,
@@ -656,8 +650,6 @@ public class InstanceService implements IInstanceService {
                     rootNode.getSortOrder(),
                     creator
             );
-            // 复制特定类型的ID
-            copyNodeTypeSpecificId(rootNode, newRootNode);
             instanceNodeRepository.save(newRootNode);
             // 设置根节点路径与层级
             if (newRootNode.getId() != null) {
@@ -669,9 +661,8 @@ public class InstanceService implements IInstanceService {
         }
         // 按层次复制子节点
         boolean hasNewNodes = true;
-        Set<TemplateNodeId> processedNodeIds = new HashSet<>(rootNodes.stream()
-                .map(StructureTemplateNodeEntity::getId)
-                .collect(Collectors.toSet()));
+        Set<TemplateNodeId> processedNodeIds = rootNodes.stream()
+                .map(StructureTemplateNodeEntity::getId).collect(Collectors.toSet());
         while (hasNewNodes) {
             hasNewNodes = false;
             for (StructureTemplateNodeEntity templateNode : templateNodes) {
@@ -695,8 +686,6 @@ public class InstanceService implements IInstanceService {
                             templateNode.getSortOrder(),
                             creator
                     );
-                    // 复制特定类型的ID
-                    copyNodeTypeSpecificId(templateNode, newNode);
                     instanceNodeRepository.save(newNode);
                     // 设置子节点路径和层级
                     if (newNode.getId() != null) {
@@ -729,7 +718,7 @@ public class InstanceService implements IInstanceService {
         // 先复制所有根节点
         List<StructureInstanceNodeEntity> rootNodes = sourceNodes.stream()
                 .filter(node -> node.getParentId() == null)
-                .collect(Collectors.toList());
+                .toList();
 
         for (StructureInstanceNodeEntity rootNode : rootNodes) {
             StructureInstanceNodeEntity newRootNode = StructureInstanceNodeEntity.createRoot(
@@ -761,9 +750,9 @@ public class InstanceService implements IInstanceService {
 
         // 按层次复制子节点
         boolean hasNewNodes = true;
-        Set<InstanceNodeId> processedNodeIds = new HashSet<>(rootNodes.stream()
+        Set<InstanceNodeId> processedNodeIds = rootNodes.stream()
                 .map(StructureInstanceNodeEntity::getId)
-                .collect(Collectors.toSet()));
+                .collect(Collectors.toSet());
 
         while (hasNewNodes) {
             hasNewNodes = false;
@@ -849,26 +838,9 @@ public class InstanceService implements IInstanceService {
     }
 
     /**
-     * 复制节点类型特定ID
-     */
-    private void copyNodeTypeSpecificId(StructureTemplateNodeEntity source, StructureInstanceNodeEntity target) {
-        switch (source.getNodeType()) {
-            case CATEGORY:
-                target.setCategoryId(source.getCategoryId());
-                break;
-            case GROUP:
-                target.setGroupId(source.getGroupId());
-                break;
-            case USAGE:
-                // 模板节点没有usageId，这里不复制
-                break;
-        }
-    }
-
-    /**
      * 生成节点编码
      */
-    private String generateNodeCode(InstanceId instanceId, InstanceNodeId parentNodeId, NodeType nodeType) {
+    private String generateNodeCode(NodeType nodeType) {
         // 实际项目中可能需要根据业务规则生成唯一编码
         // 这里简单实现，实际应用中可能需要更复杂的逻辑
         String prefix = nodeType.getCode().substring(0, 3);

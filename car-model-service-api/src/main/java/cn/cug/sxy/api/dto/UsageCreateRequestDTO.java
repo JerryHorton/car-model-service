@@ -37,11 +37,6 @@ public class UsageCreateRequestDTO implements Serializable {
     @NotNull(message = "父节点ID不能为空")
     private Long parentGroupNodeId;
     /**
-     * 归属系统分组ID
-     */
-    @NotNull(message = "系统分组ID不能为空")
-    private Long groupId;
-    /**
      * 用法名称
      */
     @NotBlank(message = "用法名称不能为空")
@@ -51,6 +46,11 @@ public class UsageCreateRequestDTO implements Serializable {
      */
     private MultipartFile explodedViewFile;
     /**
+     * 爆炸图上传业务ID
+     */
+    @NotBlank(message = "爆炸图上传业务ID不能为空")
+    private String bizId;
+    /**
      * 排序序号
      */
     private Integer sortOrder;
@@ -59,7 +59,6 @@ public class UsageCreateRequestDTO implements Serializable {
      */
     @NotBlank(message = "创建人不能为空")
     private String creator;
-
     /**
      * 配置组合列表（可选）
      */

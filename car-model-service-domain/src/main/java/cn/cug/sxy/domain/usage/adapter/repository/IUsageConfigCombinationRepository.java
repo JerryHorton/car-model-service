@@ -18,14 +18,19 @@ public interface IUsageConfigCombinationRepository {
 
     /**
      * 保存用法配置组合
-     * <p>
-     * 如果实体没有ID，则执行插入操作（包括组合和明细）
-     * 如果实体有ID，则执行更新操作（更新组合信息和明细）
      *
      * @param combination 用法配置组合实体
      * @return 保存后的用法配置组合实体（包含生成的ID）
      */
     UsageConfigCombinationEntity save(UsageConfigCombinationEntity combination);
+
+    /**
+     * 更新用法配置组合
+     *
+     * @param combination 用法配置组合实体
+     * @return 更新后的用法配置组合实体（包含生成的ID）
+     */
+    UsageConfigCombinationEntity update(UsageConfigCombinationEntity combination);
 
     /**
      * 根据ID查找用法配置组合

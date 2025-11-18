@@ -1,10 +1,10 @@
 package cn.cug.sxy.infrastructure.adapter.repository;
 
-import cn.cug.sxy.domain.event.adapter.repository.ITaskRepository;
-import cn.cug.sxy.domain.event.model.entity.TaskEntity;
-import cn.cug.sxy.infrastructure.converter.TaskConverter;
+import cn.cug.sxy.infrastructure.dao.converter.TaskConverter;
 import cn.cug.sxy.infrastructure.dao.ITaskDao;
 import cn.cug.sxy.infrastructure.dao.po.TaskPO;
+import cn.cug.sxy.middeware.model.TaskEntity;
+import cn.cug.sxy.middeware.repository.ITaskRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.CollectionUtils;
 
@@ -48,13 +48,12 @@ public class TaskRepository implements ITaskRepository {
 
     @Override
     public List<TaskEntity> findByState(String state, int limit) {
-        List<TaskPO> taskPOs = taskDao.selectByState(state);
+        List<TaskPO> taskPOs = taskDao.selectByState(state, limit);
         if (CollectionUtils.isEmpty(taskPOs)) {
             return Collections.emptyList();
         }
 
         return taskPOs.stream()
-                .limit(limit)
                 .map(TaskConverter::toEntity)
                 .collect(Collectors.toList());
     }
@@ -127,17 +126,17 @@ public class TaskRepository implements ITaskRepository {
     public boolean updateState(TaskEntity task) {
         TaskPO taskPO = TaskConverter.toPO(task);
 
-        return taskDao.updateState(taskPO) > 0;
+        return taskDao.update(taskPO) > 0;
+    }
+
+    @Override
+    public boolean markAsPublished(String messageId) {
+        return taskDao.updateStatusPublished(messageId) > 0;
     }
 
     @Override
     public boolean updateRetryInfo(String messageId, Integer retryCount, String errorMessage) {
-        TaskPO taskPO = new TaskPO();
-        taskPO.setMessageId(messageId);
-        taskPO.setRetryCount(retryCount);
-        taskPO.setErrorMessage(errorMessage);
-
-        return taskDao.updateRetryInfo(taskPO) > 0;
+        return taskDao.updateRetryInfo(messageId, retryCount, errorMessage) > 0;
     }
 
     @Override
@@ -150,16 +149,6 @@ public class TaskRepository implements ITaskRepository {
         LocalDateTime beforeTime = LocalDateTime.now().minusDays(beforeDays);
 
         return taskDao.deleteCompletedTasksBefore(beforeTime);
-    }
-
-    @Override
-    public long countByState(String state) {
-        List<TaskPO> tasks = taskDao.selectByState(state);
-        if (CollectionUtils.isEmpty(tasks)) {
-            return 0;
-        }
-
-        return tasks.size();
     }
 
 }

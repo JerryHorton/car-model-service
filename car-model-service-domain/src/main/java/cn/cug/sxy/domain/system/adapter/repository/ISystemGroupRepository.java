@@ -111,4 +111,22 @@ public interface ISystemGroupRepository {
      */
     int logicalDeleteByCategoryId(CategoryId categoryId);
 
+    /**
+     * 原子地占用系统分组编辑锁
+     *
+     * @param groupId 分组ID
+     * @param editor  编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(GroupId groupId, String editor);
+
+    /**
+     * 清除系统分组编辑人
+     *
+     * @param groupId 分组ID
+     * @param editor  编辑人
+     * @return 更新的记录数
+     */
+    int clearEditor(Long groupId, String editor);
+
 }

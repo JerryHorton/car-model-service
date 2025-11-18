@@ -1,12 +1,14 @@
 package cn.cug.sxy.domain.structure.model.entity;
 
+import cn.cug.sxy.types.common.BaseEntity;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.domain.structure.model.valobj.TemplateCode;
 import cn.cug.sxy.domain.structure.model.valobj.TemplateId;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
@@ -17,11 +19,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class StructureTemplateEntity {
+public class StructureTemplateEntity extends BaseEntity {
 
     /**
      * 模板ID
@@ -44,21 +47,9 @@ public class StructureTemplateEntity {
      */
     private String version;
     /**
-     * 状态：启用、禁用、删除
+     * 源模板ID
      */
-    private Status status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
+    private TemplateId sourceTemplateId;
 
     /**
      * 创建车型结构树模板
@@ -75,6 +66,29 @@ public class StructureTemplateEntity {
                 .templateName(templateName)
                 .templateDesc(templateDesc)
                 .version(version)
+                .sourceTemplateId(null)
+                .status(Status.ENABLED)
+                .creator(creator)
+                .createdTime(LocalDateTime.now())
+                .updatedTime(LocalDateTime.now())
+                .build();
+    }
+
+    /**
+     * 创建新的版本模板
+     *
+     * @param sourceTemplateId 源模板ID
+     * @param newVersion       新的版本号
+     * @param creator          创建人
+     * @return 新的版本模板实体
+     */
+    public static StructureTemplateEntity createNewVersion(TemplateId sourceTemplateId, String newVersion, TemplateCode templateCode, String templateName, String templateDesc, String creator) {
+        return StructureTemplateEntity.builder()
+                .templateCode(templateCode)
+                .templateName(templateName)
+                .templateDesc(templateDesc)
+                .version(newVersion)
+                .sourceTemplateId(sourceTemplateId)
                 .status(Status.ENABLED)
                 .creator(creator)
                 .createdTime(LocalDateTime.now())
@@ -91,7 +105,6 @@ public class StructureTemplateEntity {
     public void update(String templateName, String version) {
         this.templateName = templateName;
         this.version = version;
-        this.updatedTime = LocalDateTime.now();
     }
 
     /**
@@ -100,24 +113,28 @@ public class StructureTemplateEntity {
      * @param status 状态
      */
     public void updateStatus(Status status) {
-        this.status = status;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(status);
     }
 
     /**
      * 启用模板
      */
     public void enable() {
-        this.status = Status.ENABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.ENABLED);
     }
 
     /**
      * 禁用模板
      */
     public void disable() {
-        this.status = Status.DISABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.DISABLED);
+    }
+
+    /**
+     * 删除模板
+     */
+    public void delete() {
+        this.setStatus(Status.DELETED);
     }
 
 }

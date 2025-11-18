@@ -1,11 +1,10 @@
 package cn.cug.sxy.domain.usage.model.entity;
 
 import cn.cug.sxy.domain.usage.model.valobj.ConfigCategoryId;
+import cn.cug.sxy.types.common.BaseEntity;
 import cn.cug.sxy.types.enums.Status;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
@@ -16,11 +15,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class ConfigCategoryEntity {
+public class ConfigCategoryEntity extends BaseEntity {
 
     /**
      * 配置类别ID
@@ -41,22 +41,6 @@ public class ConfigCategoryEntity {
      * 用于控制配置类别在前端的显示顺序
      */
     private Integer sortOrder;
-    /**
-     * 状态
-     */
-    private Status status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
     /**
      * 创建配置类别
@@ -74,6 +58,8 @@ public class ConfigCategoryEntity {
                 .sortOrder(sortOrder)
                 .status(Status.ENABLED)
                 .creator(creator)
+                .currentEditor(creator)
+                .editStatus(Status.NORMAL)
                 .createdTime(LocalDateTime.now())
                 .updatedTime(LocalDateTime.now())
                 .build();
@@ -90,7 +76,7 @@ public class ConfigCategoryEntity {
         this.categoryCode = categoryCode;
         this.categoryName = categoryName;
         this.sortOrder = sortOrder;
-        this.updatedTime = LocalDateTime.now();
+        this.setUpdatedTime(LocalDateTime.now());
     }
 
     /**
@@ -100,23 +86,24 @@ public class ConfigCategoryEntity {
      */
     public void updateSortOrder(Integer sortOrder) {
         this.sortOrder = sortOrder;
-        this.updatedTime = LocalDateTime.now();
     }
 
     /**
      * 启用配置类别
      */
     public void enable() {
-        this.status = Status.ENABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.ENABLED);
     }
 
     /**
      * 禁用配置类别
      */
     public void disable() {
-        this.status = Status.DISABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.DISABLED);
+    }
+
+    public void delete() {
+        this.setStatus(Status.DELETED);
     }
 
     /**
@@ -125,7 +112,7 @@ public class ConfigCategoryEntity {
      * @return 是否可用
      */
     public boolean isEnabled() {
-        return Status.ENABLED.equals(this.status);
+        return Status.ENABLED.equals(this.getStatus());
     }
 
     /**

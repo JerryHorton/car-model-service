@@ -78,24 +78,6 @@ public interface IConfigManagementService {
     boolean deleteConfigItem(ConfigItemId itemId);
 
     /**
-     * 更新配置类别状态
-     *
-     * @param categoryId 配置类别ID
-     * @param enabled    是否启用
-     * @return 更新后的配置类别实体
-     */
-    ConfigCategoryEntity updateCategoryStatus(ConfigCategoryId categoryId, boolean enabled);
-
-    /**
-     * 更新配置项状态
-     *
-     * @param itemId  配置项ID
-     * @param enabled 是否启用
-     * @return 更新后的配置项实体
-     */
-    ConfigItemEntity updateConfigItemStatus(ConfigItemId itemId, boolean enabled);
-
-    /**
      * 验证配置项是否存在且可用
      *
      * @param itemIds 配置项ID列表
@@ -112,5 +94,113 @@ public interface IConfigManagementService {
      * @return 是否存在同类别冲突
      */
     boolean hasConflictingCategories(List<ConfigItemId> itemIds);
+
+    /**
+     * 创建配置类别草稿
+     *
+     * @param categoryCode 类别编码
+     * @param categoryName 类别名称
+     * @param sortOrder    排序序号
+     * @param creator      创建人
+     * @param sessionId    会话ID
+     * @param scopeId      作用域ID
+     * @return 创建的配置类别实体
+     */
+    ConfigCategoryEntity createCategoryDraft(String categoryCode, String categoryName, Integer sortOrder, String creator, Long sessionId, String scopeId);
+
+    /**
+     * 更新配置类别（草稿状态）
+     *
+     * @param categoryId   配置类别ID
+     * @param categoryCode 新的类别编码
+     * @param categoryName 新的类别名称
+     * @param sortOrder    新的排序序号
+     * @param sessionId    会话ID
+     * @param scopeId      作用域ID
+     * @return 更新后的配置类别实体
+     */
+    ConfigCategoryEntity updateCategoryWithDraft(ConfigCategoryId categoryId, String categoryCode, String categoryName, Integer sortOrder, Long sessionId, String scopeId);
+
+    /**
+     * 删除配置类别（草稿状态）
+     *
+     * @param categoryId 配置类别ID
+     * @param sessionId  会话ID
+     * @param scopeId    作用域ID
+     * @return 是否删除成功
+     */
+    boolean deleteCategoryWithDraft(ConfigCategoryId categoryId, Long sessionId, String scopeId);
+
+    /**
+     * 创建配置项草稿
+     *
+     * @param categoryId 配置类别ID
+     * @param itemCode   配置项编码
+     * @param itemName   配置项名称
+     * @param itemValue  配置值
+     * @param creator    创建人
+     * @param sessionId  会话ID
+     * @param scopeId    作用域ID
+     * @return 创建的配置项实体
+     */
+    ConfigItemEntity createConfigItemDraft(ConfigCategoryId categoryId, String itemCode, String itemName, String itemValue, String creator, Long sessionId, String scopeId);
+
+    /**
+     * 更新配置项（草稿状态）
+     *
+     * @param itemId    配置项ID
+     * @param itemName  新的配置项名称
+     * @param itemValue 新的配置值
+     * @param sessionId 会话ID
+     * @param scopeId   作用域ID
+     * @return 更新后的配置项实体
+     */
+    ConfigItemEntity updateConfigItemWithDraft(ConfigItemId itemId, String itemCode, String itemName, String itemValue, Long sessionId, String scopeId);
+
+    /**
+     * 删除配置项（草稿状态）
+     *
+     * @param itemId    配置项ID
+     * @param sessionId 会话ID
+     * @param scopeId   作用域ID
+     * @return 是否删除成功
+     */
+    boolean deleteConfigItemWithDraft(ConfigItemId itemId, Long sessionId, String scopeId);
+
+    /**
+     * 原子地占用配置类别编辑锁
+     *
+     * @param categoryId 配置类别ID
+     * @param editor     编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomicCategory(ConfigCategoryId categoryId, String editor);
+
+    /**
+     * 清除配置类别编辑人
+     *
+     * @param categoryId 配置类别ID
+     * @param editor     编辑人
+     * @return 更新的记录数
+     */
+    int clearCategoryEditor(Long categoryId, String editor);
+
+    /**
+     * 原子地占用配置项编辑锁
+     *
+     * @param itemId 配置项ID
+     * @param editor 编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomicItem(ConfigItemId itemId, String editor);
+
+    /**
+     * 清除配置项编辑人
+     *
+     * @param itemId 配置项ID
+     * @param editor 编辑人
+     * @return 更新的记录数
+     */
+    int clearItemEditor(Long itemId, String editor);
 
 }

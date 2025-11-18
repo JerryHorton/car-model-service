@@ -1,12 +1,8 @@
 package cn.cug.sxy.domain.series.service;
 
 import cn.cug.sxy.domain.series.model.entity.CarModelEntity;
-import cn.cug.sxy.domain.series.model.valobj.ModelCode;
-import cn.cug.sxy.domain.series.model.valobj.ModelId;
-import cn.cug.sxy.domain.series.model.valobj.ModelStatus;
-import cn.cug.sxy.domain.series.model.valobj.PowerType;
-import cn.cug.sxy.domain.series.model.valobj.Brand;
-import cn.cug.sxy.domain.series.model.valobj.SeriesId;
+import cn.cug.sxy.domain.series.model.valobj.*;
+import cn.cug.sxy.types.enums.Status;
 
 import java.util.List;
 
@@ -28,36 +24,21 @@ public interface ICarModelQueryService {
     CarModelEntity getById(ModelId modelId);
 
     /**
-     * 根据车型编码查询车型
+     * 根据车型系列ID分页查询车型
      *
-     * @param modelCode 车型编码
-     * @return 车型实体，如果不存在则返回空
+     * @param seriesId            车型系列ID
+     * @param code                车型编码
+     * @param nameKeyword         车型名称关键词（部分匹配）
+     * @param descriptionKeyword  车型描述关键词（部分匹配）
+     * @param brand               品牌
+     * @param powerType           动力类型
+     * @param status              车型状态
+     * @param pageNo              页码
+     * @param pageSize            每页数量
+     * @return 车型分页结果
      */
-    CarModelEntity getByCode(ModelCode modelCode);
+    CarModelPage queryPage(SeriesId seriesId, String code, String nameKeyword, String descriptionKeyword, String brand, String powerType, String status, int pageNo, int pageSize);
 
-    /**
-     * 根据品牌查询车型列表
-     *
-     * @param brand 品牌
-     * @return 车型实体列表
-     */
-    List<CarModelEntity> getByBrand(Brand brand);
-
-    /**
-     * 根据动力类型查询车型列表
-     *
-     * @param powerType 动力类型
-     * @return 车型实体列表
-     */
-    List<CarModelEntity> getByPowerType(PowerType powerType);
-
-    /**
-     * 根据车型状态查询车型列表
-     *
-     * @param status 车型状态
-     * @return 车型实体列表
-     */
-    List<CarModelEntity> getByStatus(ModelStatus status);
 
     /**
      * 根据车型系列ID查询车型列表
@@ -66,14 +47,6 @@ public interface ICarModelQueryService {
      * @return 车型实体列表
      */
     List<CarModelEntity> getBySeriesId(SeriesId seriesId);
-
-    /**
-     * 根据车型名称模糊查询车型列表
-     *
-     * @param modelName 车型名称（部分匹配）
-     * @return 车型实体列表
-     */
-    List<CarModelEntity> getByModelNameLike(String modelName);
 
     /**
      * 查询所有车型

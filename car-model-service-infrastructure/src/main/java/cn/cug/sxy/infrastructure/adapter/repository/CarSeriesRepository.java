@@ -1,17 +1,16 @@
 package cn.cug.sxy.infrastructure.adapter.repository;
 
 import cn.cug.sxy.domain.series.adapter.repository.ICarSeriesRepository;
-import cn.cug.sxy.domain.series.model.entity.CarModelEntity;
 import cn.cug.sxy.domain.series.model.entity.CarSeriesEntity;
 import cn.cug.sxy.domain.series.model.valobj.*;
-import cn.cug.sxy.infrastructure.converter.CarModelConverter;
-import cn.cug.sxy.infrastructure.converter.CarSeriesConverter;
-import cn.cug.sxy.infrastructure.dao.ICarModelDao;
+import cn.cug.sxy.infrastructure.dao.converter.CarSeriesConverter;
 import cn.cug.sxy.infrastructure.dao.ICarSeriesDao;
-import cn.cug.sxy.infrastructure.dao.po.CarModelPO;
 import cn.cug.sxy.infrastructure.dao.po.CarSeriesPO;
-import cn.cug.sxy.infrastructure.minio.IFileStorageService;
+import cn.cug.sxy.infrastructure.redis.IRedisService;
 import cn.cug.sxy.types.common.Constants;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
+import org.redisson.api.RLock;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collections;
@@ -30,16 +29,11 @@ import java.util.concurrent.TimeUnit;
 public class CarSeriesRepository extends AbstractRepository implements ICarSeriesRepository {
 
     private final ICarSeriesDao carSeriesDao;
-    private final ICarModelDao carModelDao;
-    private final IFileStorageService fileStorageService;
+    private final IRedisService redisService;
 
-    public CarSeriesRepository(
-            ICarSeriesDao carSeriesDao,
-            ICarModelDao carModelDao,
-            IFileStorageService fileStorageService) {
+    public CarSeriesRepository(ICarSeriesDao carSeriesDao, IRedisService redisService) {
         this.carSeriesDao = carSeriesDao;
-        this.carModelDao = carModelDao;
-        this.fileStorageService = fileStorageService;
+        this.redisService = redisService;
     }
 
     @Override
@@ -145,156 +139,56 @@ public class CarSeriesRepository extends AbstractRepository implements ICarSerie
     }
 
     @Override
-    public void save(CarModelEntity carModelEntity) {
-        CarModelPO po = CarModelConverter.toPO(carModelEntity);
-        carModelDao.insert(po);
-        if (po.getId() != null && carModelEntity.getId() == null) {
-            carModelEntity.setId(new ModelId(po.getId()));
-        }
+    public CarSeriesPage queryPage(SeriesCode code, Brand brand, String seriesName, String description, Integer pageNo, Integer pageSize) {
+        PageHelper.startPage(pageNo, pageSize);
+        List<CarSeriesPO> carSeriesPOList = getDataFromCacheOrDB(
+                Constants.RedisKey.CAR_SERIES_PAGE_KEY + pageNo + pageSize,
+                () -> carSeriesDao.selectByCondition(code == null ? null : code.getCode(), brand == null ? null : brand.getName(), seriesName, description)
+        );
+        List<CarSeriesEntity> seriesEntityList = CarSeriesConverter.toEntityList(carSeriesPOList);
+        PageInfo<CarSeriesEntity> pageInfo = new PageInfo<>(seriesEntityList);
+
+        return CarSeriesPage.builder()
+                .series(seriesEntityList)
+                .total(pageInfo.getTotal())
+                .totalPages(pageInfo.getPages())
+                .currentPage(pageNo)
+                .build();
     }
 
     @Override
-    public String uploadModelIcon(String fileData, String fileName, String contentType, Long modelId) {
-        return fileStorageService.uploadModelIcon(fileData, fileName, contentType, modelId);
+    public boolean occupyAtomic(SeriesId seriesId, String editor) {
+        String lockKey = Constants.RedisKey.EDIT_CAR_SERIES_LOCK_KEY + seriesId.getId();
+        RLock lock = redisService.getLock(lockKey);
+        try {
+            // 尝试获取锁，超时时间为3秒
+            boolean isLocked = lock.tryLock(3, 3, TimeUnit.SECONDS);
+            if (isLocked) {
+                CarSeriesEntity carSeriesEntity = findById(seriesId).orElse(null);
+                if (carSeriesEntity == null || ("EDITING".equals(carSeriesEntity.getEditStatus()) && !editor.equals(carSeriesEntity.getCurrentEditor()))) {
+                    return false;
+                }
+                // 未被占用
+                return editor.equals(carSeriesEntity.getCurrentEditor()) || updateCurrentEditor(seriesId, editor) != 0;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (lock.isLocked() && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+
+        return false;
     }
 
     @Override
-    public int update(CarModelEntity carModelEntity) {
-        return carModelDao.update(CarModelConverter.toPO(carModelEntity));
+    public int clearEditor(Long seriesId, String editor) {
+        return carSeriesDao.removeEditor(seriesId, editor);
     }
 
-    @Override
-    public int updateModelIconPath(CarModelEntity modelEntity) {
-        String filePath = modelEntity.getIconPath();
-        String downloadUrl = fileStorageService.generatePresignedUrl(filePath, 7, TimeUnit.DAYS);
-        modelEntity.setDownloadUrl(downloadUrl);
-
-        return carModelDao.update(CarModelConverter.toPO(modelEntity));
+    private int updateCurrentEditor(SeriesId seriesId, String editor) {
+        return carSeriesDao.updateCurrentEditor(seriesId.getId(), editor);
     }
-
-    @Override
-    public Optional<CarModelEntity> findById(ModelId modelId) {
-        if (modelId == null) {
-            return Optional.empty();
-        }
-        String cacheKey = Constants.RedisKey.CAR_MODEL_BY_ID_KEY + modelId.getId();
-        CarModelPO carModelPO = getDataFromCacheOrDB(cacheKey, () -> carModelDao.selectByModelId(modelId.getId()));
-        if (carModelPO == null) {
-            return Optional.empty();
-        }
-
-        return Optional.of(CarModelConverter.toEntity(carModelPO));
-    }
-
-    @Override
-    public Optional<CarModelEntity> findByCode(ModelCode modelCode) {
-        if (modelCode == null) {
-            return Optional.empty();
-        }
-        String cacheKey = Constants.RedisKey.CAR_MODEL_BY_CODE_KEY + modelCode.getCode();
-        CarModelPO carModelPO = getDataFromCacheOrDB(cacheKey, () -> carModelDao.selectByModelCode(modelCode.getCode()));
-        if (carModelPO == null) {
-            return Optional.empty();
-        }
-
-        return Optional.of(CarModelConverter.toEntity(carModelPO));
-    }
-
-    @Override
-    public List<CarModelEntity> findModelByBrand(Brand brand) {
-        if (brand == null) {
-            return Collections.emptyList();
-        }
-        String cacheKey = Constants.RedisKey.CAR_MODEL_BY_BRAND_KEY + brand.getName();
-        List<CarModelPO> carModelPOList = getDataFromCacheOrDB(cacheKey, () -> carModelDao.selectByBrand(brand.getName()));
-        if (carModelPOList == null || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public List<CarModelEntity> findByPowerType(PowerType powerType) {
-        if (powerType == null) {
-            return Collections.emptyList();
-        }
-        String cacheKey = Constants.RedisKey.CAR_MODEL_BY_POWER_TYPE_KEY + powerType.getCode();
-        List<CarModelPO> carModelPOList = getDataFromCacheOrDB(cacheKey, () -> carModelDao.selectByPowerType(powerType.getCode()));
-        if (carModelPOList == null || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public List<CarModelEntity> findByStatus(ModelStatus status) {
-        if (status == null) {
-            return Collections.emptyList();
-        }
-        List<CarModelPO> carModelPOList = carModelDao.selectByStatus(status.getCode());
-        if (carModelPOList == null || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public List<CarModelEntity> findBySeriesId(SeriesId seriesId) {
-        if (seriesId == null) {
-            return Collections.emptyList();
-        }
-        String cacheKey = Constants.RedisKey.CAR_MODEL_BY_SERIES_ID_KEY + seriesId.getId();
-        List<CarModelPO> carModelPOList = getDataFromCacheOrDB(cacheKey, () -> carModelDao.selectBySeriesId(seriesId.getId()));
-        if (carModelPOList == null || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public List<CarModelEntity> findByModelNameLike(String modelName) {
-        if (modelName == null || modelName.isEmpty()) {
-            return Collections.emptyList();
-        }
-        // 转义特殊字符，防止意外的通配符行为
-        modelName = modelName.replace("%", "\\%").replace("_", "\\_");
-        String modelNameLike = "%" + modelName + "%";
-        List<CarModelPO> carModelPOList = carModelDao.selectByModelNameLike(modelNameLike);
-        if (null == carModelPOList || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public List<CarModelEntity> findAllModel() {
-        List<CarModelPO> carModelPOList = carModelDao.selectAll();
-        if (null == carModelPOList || carModelPOList.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        return CarModelConverter.toEntityList(carModelPOList);
-    }
-
-    @Override
-    public boolean remove(ModelId modelId) {
-        return carModelDao.deleteByModelId(modelId.getId()) == 1;
-    }
-
-    @Override
-    public boolean deleteModelIcon(String iconPath) {
-        return fileStorageService.delete(iconPath);
-    }
-
-    @Override
-    public boolean existsByCode(ModelCode modelCode) {
-        return carModelDao.countByModelCode(modelCode.getCode()) > 0;
-    }
-
 
 }

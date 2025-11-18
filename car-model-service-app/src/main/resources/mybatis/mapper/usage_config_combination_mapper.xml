@@ -7,22 +7,21 @@
         <id column="id" property="id"/>
         <result column="usage_id" property="usageId"/>
         <result column="combination_name" property="combinationName"/>
-        <result column="sort_order" property="sortOrder"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
 
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
-        id, usage_id, combination_name, sort_order, created_time, updated_time
+        id, usage_id, combination_name, created_time, updated_time
     </sql>
 
     <!-- 插入用法配置组合 -->
     <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.UsageConfigCombinationPO" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO usage_config_combination (
-            usage_id, combination_name, sort_order, created_time, updated_time
+            usage_id, combination_name, created_time, updated_time
         ) VALUES (
-                     #{usageId}, #{combinationName}, #{sortOrder}, #{createdTime}, #{updatedTime}
+                     #{usageId}, #{combinationName}, #{createdTime}, #{updatedTime}
                  )
     </insert>
 
@@ -32,9 +31,6 @@
         <set>
             <if test="combinationName != null and combinationName.length() > 0">
                 combination_name = #{combinationName},
-            </if>
-            <if test="sortOrder != null">
-                sort_order = #{sortOrder},
             </if>
             updated_time = #{updatedTime}
         </set>
@@ -55,7 +51,7 @@
         <include refid="Base_Column_List"/>
         FROM usage_config_combination
         WHERE usage_id = #{usageId}
-        ORDER BY sort_order ASC, id ASC
+        ORDER BY id ASC
     </select>
 
     <!-- 删除用法配置组合 -->

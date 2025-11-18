@@ -64,8 +64,21 @@ public class CarModelVO implements Serializable {
      * 车型图标路径
      */
     private String iconPath;
+     /**
+     * 业务ID
+     */
+    private String bizId;
+    /**
+     * 文件状态编码
+     */
+    private String fileStatusCode;
+    /**
+     * 文件状态描述
+     */
+    private String fileStatusDesc;
     /**
      * 车型描述
      */
     private String description;
+
 }

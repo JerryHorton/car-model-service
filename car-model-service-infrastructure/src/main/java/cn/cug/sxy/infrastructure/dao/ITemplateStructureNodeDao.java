@@ -2,6 +2,7 @@ package cn.cug.sxy.infrastructure.dao;
 
 import cn.cug.sxy.infrastructure.dao.po.TemplateStructureNodePO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -168,11 +169,39 @@ public interface ITemplateStructureNodeDao {
     int countByParentId(Long id);
 
     /**
-     * 查询模板节点总数
+     * 根据ID和编辑人查询节点
      *
-     * @param templateId 模板ID
-     * @return 节点总数
+     * @param id     节点ID
+     * @param editor 编辑人
+     * @return 节点PO
      */
-    int countByTemplateId(Long templateId);
+    TemplateStructureNodePO selectByIdAndEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 清除节点的编辑人
+     *
+     * @param id     节点ID
+     * @param editor 编辑人
+     * @return 影响的行数
+     */
+    int removeEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 更新节点的当前编辑人
+     *
+     * @param id     节点ID
+     * @param editor 编辑人
+     * @return 影响的行数
+     */
+    int updateCurrentEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 根据原始ID和节点类型查询节点是否存在
+     *
+     * @param originId 原始ID（系统大类或分组）
+     * @param nodeType 节点类型
+     * @return 是否存在
+     */
+    boolean existsByOriginIdAndNodeType(@Param("originId") Long originId, @Param("nodeType") String nodeType);
 
 }

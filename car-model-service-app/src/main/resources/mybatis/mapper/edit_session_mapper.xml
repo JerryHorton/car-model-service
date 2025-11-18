@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.IEditSessionDao">
+
+    <resultMap id="SessionMap" type="cn.cug.sxy.infrastructure.dao.po.EditSessionPO">
+        <id column="id" property="id"/>
+        <result column="biz_type" property="bizType"/>
+        <result column="editor" property="editor"/>
+        <result column="editor_display_name" property="editorDisplayName"/>
+        <result column="status" property="status"/>
+        <result column="start_time" property="startTime"/>
+        <result column="last_active_time" property="lastActiveTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="remark" property="remark"/>
+        <result column="created_time" property="createdTime"/>
+        <result column="updated_time" property="updatedTime"/>
+        <result column="version" property="version"/>
+    </resultMap>
+
+    <sql id="Base_Columns">id, biz_type, editor, editor_display_name, status, start_time, last_active_time, expire_time, remark, created_time, updated_time, version</sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.EditSessionPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO edit_session
+        (biz_type, editor, editor_display_name, status, start_time, last_active_time, expire_time, remark,
+         created_time, updated_time, version)
+        VALUES (#{bizType}, #{editor}, #{editorDisplayName}, #{status}, #{startTime},
+                #{lastActiveTime}, #{expireTime}, #{remark}, #{createdTime}, #{updatedTime}, #{version})
+    </insert>
+
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.EditSessionPO">
+        UPDATE edit_session
+        <set>
+            <if test="bizType != null">biz_type = #{bizType},</if>
+            <if test="editor != null">editor = #{editor},</if>
+            <if test="editorDisplayName != null">editor_display_name = #{editorDisplayName},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="startTime != null">start_time = #{startTime},</if>
+            <if test="lastActiveTime != null">last_active_time = #{lastActiveTime},</if>
+            <if test="expireTime != null">expire_time = #{expireTime},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            updated_time = #{updatedTime},
+            version = #{version}
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateStatusActive">
+        UPDATE
+            edit_session
+        SET status = 'ACTIVE'
+        WHERE id = #{sessionId}
+          AND version = #{version}
+    </update>
+
+    <select id="selectById" resultMap="SessionMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_session
+        WHERE id = #{id}
+    </select>
+
+    <select id="selectActiveByBiz" resultMap="SessionMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_session
+        WHERE biz_type = #{bizType} AND biz_key = #{bizKey} AND status = 'ACTIVE'
+        ORDER BY created_time DESC LIMIT 1
+    </select>
+
+    <select id="selectExpired" resultMap="SessionMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_session
+        WHERE status = 'ACTIVE' AND expire_time &lt;= #{now}
+        ORDER BY expire_time ASC
+    </select>
+
+    <select id="selectLastActiveSessionId" resultType="java.lang.Long">
+        SELECT id
+        FROM edit_session
+        WHERE editor = #{username}
+        ORDER BY last_active_time DESC
+        LIMIT 1
+    </select>
+
+</mapper>

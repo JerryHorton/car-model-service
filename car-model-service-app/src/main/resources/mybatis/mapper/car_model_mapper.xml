@@ -11,14 +11,25 @@
         <result column="status" property="status"/>
         <result column="series_id" property="seriesId"/>
         <result column="icon_path" property="iconPath"/>
-        <result column="download_url" property="downloadUrl"/>
+        <result column="description" property="description"/>
+        <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
 
     <sql id="Base_Column_List">
-        id, model_code, model_name, brand, power_type, status, series_id, icon_path, download_url, created_time, updated_time
+        id, model_code, model_name, brand, power_type, status, series_id, icon_path, description, created_time, updated_time
     </sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.CarModelPO" useGeneratedKeys="true"
+            keyProperty="id">
+        insert into car_models (model_code, model_name, brand, power_type, status, series_id, icon_path, description,
+                                creator, current_editor, edit_status, created_time, updated_time)
+        values (#{modelCode}, #{modelName}, #{brand}, #{powerType}, #{status}, #{seriesId}, #{iconPath}, #{description},
+                #{creator}, #{currentEditor}, #{editStatus}, NOW(), NOW())
+    </insert>
 
     <select id="countByModelCode" parameterType="java.lang.String" resultType="int">
         select count(*)
@@ -81,6 +92,35 @@
         where model_name like #{modelName}
     </select>
 
+    <select id="selectByCondition" resultMap="dataMap">
+        select
+        <include refid="Base_Column_List"/>
+        from car_models
+        <where>
+            <if test="code != null and code != ''">
+                model_code = #{code}
+            </if>
+            <if test="nameKeyword != null and nameKeyword != ''">
+                and model_name like concat('%', #{nameKeyword}, '%')
+            </if>
+            <if test="descriptionKeyword != null and descriptionKeyword != ''">
+                and description like concat('%', #{description}, '%')
+            </if>
+            <if test="brand != null and brand != ''">
+                and brand like concat('%', #{brand}, '%')
+            </if>
+            <if test="powerType != null">
+                and power_type = #{powerType}
+            </if>
+            <if test="status != null">
+                and status = #{status}
+            </if>
+            <if test="seriesId != null">
+                and series_id = #{seriesId}
+            </if>
+        </where>
+    </select>
+
     <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.CarModelPO">
         update car_models
         set model_code   = #{modelCode},
@@ -90,18 +130,33 @@
             status       = #{status},
             series_id    = #{seriesId},
             icon_path    = #{iconPath},
-            download_url = #{downloadUrl},
             updated_time = now()
         where id = #{modelId}
     </update>
 
-    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.CarModelPO" useGeneratedKeys="true"
-            keyProperty="id">
-        insert into car_models (model_code, model_name, brand, power_type, status, series_id, icon_path,
-                                download_url, created_time, updated_time)
-        values (#{modelCode}, #{modelName}, #{brand}, #{powerType}, #{status}, #{seriesId}, #{iconPath},
-                #{downloadUrl}, #{createdTime}, #{updatedTime})
-    </insert>
+    <update id="updateModelIconPath">
+        update car_models
+        set icon_path    = #{iconPath},
+            updated_time = now()
+        where id = #{id}
+    </update>
+
+        <update id="removeEditor">
+        UPDATE car_models
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL'
+        WHERE id = #{modelId}
+          AND current_editor = #{editor}
+
+    </update>
+
+    <update id="updateCurrentEditor">
+        UPDATE car_models
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING'
+        WHERE id = #{modelId}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
+    </update>
 
     <delete id="deleteByModelId" parameterType="java.lang.String">
         delete

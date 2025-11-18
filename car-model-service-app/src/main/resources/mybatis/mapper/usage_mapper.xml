@@ -51,6 +51,13 @@
         WHERE id = #{id}
     </update>
 
+    <update id="updateExplodedViewImg">
+        UPDATE `usage`
+        SET exploded_view_img = #{explodedViewImg},
+            updated_time      = NOW()
+        WHERE id = #{id}
+    </update>
+
     <!-- 根据ID查询用法 -->
     <select id="selectById" resultMap="dataMap">
         SELECT

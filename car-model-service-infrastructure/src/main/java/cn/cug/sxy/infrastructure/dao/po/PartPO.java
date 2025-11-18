@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,8 +13,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class PartPO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class PartPO extends BasePO {
 
     /**
      * 主键ID
@@ -27,24 +33,8 @@ public class PartPO {
      */
     private String partName;
     /**
-     * 状态（默认ENABLED）
-     */
-    private String status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
      * 备注
      */
     private String remark;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

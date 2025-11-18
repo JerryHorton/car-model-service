@@ -2,6 +2,7 @@ package cn.cug.sxy.infrastructure.dao;
 
 import cn.cug.sxy.infrastructure.dao.po.PartPO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -76,5 +77,23 @@ public interface IPartDao {
      * @return 删除影响的行数
      */
     int delete(Long partId);
+
+    /**
+     * 清除备件的编辑人
+     *
+     * @param id     备件ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int removeEditor(@Param("id") Long id, @Param("editor") String editor);
+
+    /**
+     * 更新备件当前编辑人
+     *
+     * @param id     备件ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int updateCurrentEditor(@Param("id") Long id, @Param("editor") String editor);
 
 }

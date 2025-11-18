@@ -38,10 +38,5 @@ public class CarSeriesCreateRequestDTO {
      * 车系描述
      */
     private String description;
-    /**
-     * 创建者
-     */
-    @NotBlank(message = "创建者不能为空")
-    private String creator;
 
 }

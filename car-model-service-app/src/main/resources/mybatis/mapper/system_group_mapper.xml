@@ -12,6 +12,8 @@
         <result column="sort_order" property="sortOrder"/>
         <result column="status" property="status"/>
         <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
@@ -145,5 +147,24 @@
             updated_time = NOW()
         WHERE category_id = #{categoryId}
     </update>
+
+    <!-- 清除当前编辑人 -->
+    <update id="removeEditor">
+        UPDATE system_group
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL'
+        WHERE id = #{groupId}
+          AND current_editor = #{editor}
+    </update>
+
+    <!-- 更新当前编辑人 -->
+    <update id="updateCurrentEditor">
+        UPDATE system_group
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING'
+        WHERE id = #{groupId}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
+    </update>
+
 
 </mapper>

@@ -10,7 +10,7 @@ import retrofit2.http.POST;
 /**
  * @version 1.0
  * @Date 2025/7/22 18:37
- * @Description 汽车厂商API
+ * @Description 汽车厂商信息查询网关
  * @Author jerryhotton
  */
 

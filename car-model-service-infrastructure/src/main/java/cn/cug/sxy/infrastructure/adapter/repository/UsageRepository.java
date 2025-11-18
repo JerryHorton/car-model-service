@@ -3,18 +3,24 @@ package cn.cug.sxy.infrastructure.adapter.repository;
 import cn.cug.sxy.domain.usage.adapter.repository.IUsageRepository;
 import cn.cug.sxy.domain.usage.model.entity.UsageEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
-import cn.cug.sxy.infrastructure.converter.UsageConverter;
+import cn.cug.sxy.infrastructure.dao.converter.UsageConverter;
 import cn.cug.sxy.infrastructure.dao.IUsageDao;
 import cn.cug.sxy.infrastructure.dao.po.UsagePO;
-import cn.cug.sxy.infrastructure.minio.IFileStorageService;
+import cn.cug.sxy.infrastructure.minio.AsyncFileUploader;
+import cn.cug.sxy.infrastructure.minio.FileUploadUtil;
+import cn.cug.sxy.infrastructure.minio.IMinIOService;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -24,53 +30,51 @@ import java.util.stream.Collectors;
  * @Author jerryhotton
  */
 
+@Slf4j
 @Repository
 public class UsageRepository implements IUsageRepository {
 
     private final IUsageDao usageDao;
-    private final IFileStorageService fileStorageService;
+    private final AsyncFileUploader asyncFileUploader;
+    private final IMinIOService minIOService;
 
     public UsageRepository(
             IUsageDao usageDao,
-            IFileStorageService fileStorageService) {
+            AsyncFileUploader asyncFileUploader,
+            IMinIOService minIOService) {
         this.usageDao = usageDao;
-        this.fileStorageService = fileStorageService;
+        this.asyncFileUploader = asyncFileUploader;
+        this.minIOService = minIOService;
     }
 
     @Override
-    public UsageEntity save(UsageEntity usage) {
-        if (usage == null) {
-            throw new IllegalArgumentException("用法实体不能为空");
-        }
+    public UsageEntity save(UsageEntity usage, MultipartFile explodedViewFile) {
+        // 保存用法
         UsagePO usagePO = UsageConverter.toPO(usage);
-        if (usage.getId() == null) {
-            // 插入操作
-            usageDao.insert(usagePO);
-            if (usagePO.getId() != null) {
-                usage.setId(new UsageId(usagePO.getId()));
-            }
-        } else {
-            // 更新操作
-            usageDao.update(usagePO);
+        usageDao.insert(usagePO);
+        if (usagePO.getId() != null) {
+            usage.setId(new UsageId(usagePO.getId()));
+        }
+        // 处理文件上传
+        if (explodedViewFile != null && !explodedViewFile.isEmpty()) {
+            // 异步上传爆炸图
+            uploadExplodedViewImage(explodedViewFile, usage);
         }
 
         return usage;
     }
 
     @Override
-    public UsageEntity save(UsageEntity usage, MultipartFile explodedViewFile, Long groupId) {
-        // 处理文件上传
+    public UsageEntity update(UsageEntity usage, MultipartFile explodedViewFile) {
+        // 更新用法
+        UsagePO usagePO = UsageConverter.toPO(usage);
+        usageDao.update(usagePO);
         if (explodedViewFile != null && !explodedViewFile.isEmpty()) {
-            // 使用用法ID作为文件路径的一部分，如果还没有ID则使用时间戳
-            Long usageIdForPath = usage.getId() != null ? usage.getId().getId() : System.currentTimeMillis();
-            String fileUrl = fileStorageService.uploadExplodedViewImage(explodedViewFile, usageIdForPath, groupId);
-            String path = fileStorageService.generateExplodedViewPath(usageIdForPath, groupId, explodedViewFile.getOriginalFilename());
-            String presignedUrl = fileStorageService.generatePresignedUrl(path, 7, TimeUnit.DAYS);
-            usage.setExplodedViewImg(fileUrl);
-            usage.setDownloadUrl(presignedUrl);
+            // 异步处理文件更新
+            uploadExplodedViewImage(explodedViewFile, usage);
         }
-        // 保存用法
-        return save(usage);
+
+        return usage;
     }
 
     @Override
@@ -131,6 +135,42 @@ public class UsageRepository implements IUsageRepository {
         }
 
         return usageDao.deleteById(usageId.getId()) > 0;
+    }
+
+    @Override
+    public int updateStatus(UsageEntity usage) {
+        // 更新用法状态
+        return usageDao.updateStatus(usage.getId().getId(), usage.getStatus().name());
+    }
+
+    private void uploadExplodedViewImage(MultipartFile file, UsageEntity usageEntity) {
+        // 异步上传爆炸图
+        try {
+            asyncFileUploader.stageAndUploadAsync(
+                    file,
+                    usageEntity.getBizId(),
+                    (tempPath) -> {
+                        String objectName = generateExplodedViewPath(usageEntity.getId().getId(), file.getOriginalFilename());
+                        minIOService.uploadFile(tempPath, objectName, file.getContentType());
+                        usageEntity.setExplodedViewImg(objectName);
+                    },
+                    () -> usageDao.updateExplodedViewImg(usageEntity.getId().getId(), usageEntity.getExplodedViewImg()),
+                    (e) -> log.error("上传爆炸图失败, usageId: {}", usageEntity.getId().getId(), e)
+            );
+        } catch (IOException ignored) {
+
+        }
+    }
+
+    private String generateExplodedViewPath(Long usageId, String fileName) {
+        // 生成路径格式: exploded-views/usage_{usageId}/yyyyMMdd/uuid_originalName
+        String datePath = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        String uuid = UUID.randomUUID().toString().replace("-", "");
+        String extension = FileUploadUtil.getFileExtension(fileName);
+        String newFileName = uuid + extension;
+
+        return String.format("exploded-views/usage_%d/%s/%s",
+                usageId, datePath, newFileName);
     }
 
 }

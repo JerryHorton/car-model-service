@@ -78,4 +78,20 @@ public interface IConfigQueryService {
      */
     List<ConfigItemEntity> searchItemsByKeyword(String keyword);
 
+    /**
+     * 根据ID查询配置类别
+     *
+     * @param categoryId 配置类别ID
+     * @return 配置类别实体
+     */
+    ConfigCategoryEntity getCategoryById(ConfigCategoryId categoryId);
+
+    /**
+     * 根据ID查询配置项
+     *
+     * @param itemId 配置项ID
+     * @return 配置项实体
+     */
+    ConfigItemEntity getItemById(ConfigItemId itemId);
+
 }

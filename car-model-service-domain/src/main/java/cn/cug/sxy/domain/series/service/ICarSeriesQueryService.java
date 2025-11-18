@@ -2,6 +2,7 @@ package cn.cug.sxy.domain.series.service;
 
 import cn.cug.sxy.domain.series.model.entity.CarSeriesEntity;
 import cn.cug.sxy.domain.series.model.valobj.Brand;
+import cn.cug.sxy.domain.series.model.valobj.CarSeriesPage;
 import cn.cug.sxy.domain.series.model.valobj.SeriesCode;
 import cn.cug.sxy.domain.series.model.valobj.SeriesId;
 
@@ -26,33 +27,22 @@ public interface ICarSeriesQueryService {
     CarSeriesEntity getById(SeriesId seriesId);
 
     /**
-     * 根据系列编码查询车型系列
+     * 查询车型系列分页列表
      *
-     * @param seriesCode 系列编码
-     * @return 车型系列实体，如果不存在则返回空
+     * @param code        车型系列编码
+     * @param brand       品牌名称
+     * @param seriesName  车型系列名称
+     * @param description 车型系列描述
+     * @param pageNo      页码
+     * @param pageSize    每页数量
+     * @return 车型系列分页列表
      */
-    CarSeriesEntity getByCode(SeriesCode seriesCode);
-
-    /**
-     * 根据品牌查询车型系列列表
-     *
-     * @param brand 品牌
-     * @return 车型系列实体列表
-     */
-    List<CarSeriesEntity> getByBrand(Brand brand);
-
-    /**
-     * 根据系列名称模糊查询车型系列列表
-     *
-     * @param seriesName 系列名称（部分匹配）
-     * @return 车型系列实体列表
-     */
-    List<CarSeriesEntity> getBySeriesNameLike(String seriesName);
+    CarSeriesPage queryPage(SeriesCode code, Brand brand, String seriesName, String description, Integer pageNo, Integer pageSize);
 
     /**
      * 查询所有车型系列
      *
-     * @return 车型系列实体列表
+     * @return 所有车型系列实体列表
      */
     List<CarSeriesEntity> getAll();
 

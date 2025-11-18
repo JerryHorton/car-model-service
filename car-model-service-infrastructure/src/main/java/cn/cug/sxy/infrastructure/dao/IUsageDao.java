@@ -3,6 +3,7 @@ package cn.cug.sxy.infrastructure.dao;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
 import cn.cug.sxy.infrastructure.dao.po.UsagePO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -79,5 +80,14 @@ public interface IUsageDao {
      * @return 用法列表
      */
     List<UsagePO> selectByIds(List<Long> usageIds);
+
+    /**
+     * 更新用法的爆炸图URL
+     *
+     * @param id              用法ID
+     * @param explodedViewImg 爆炸图URL
+     * @return 影响的行数
+     */
+    int updateExplodedViewImg(@Param("id") Long id, @Param("explodedViewImg") String explodedViewImg);
 
 }

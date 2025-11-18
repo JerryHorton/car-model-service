@@ -2,10 +2,7 @@ package cn.cug.sxy.api;
 
 import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
-import cn.cug.sxy.api.vo.TemplateNodeVO;
-import cn.cug.sxy.api.vo.TemplateBasePageVO;
-import cn.cug.sxy.api.vo.TemplateDetailVO;
-import cn.cug.sxy.api.vo.TemplateValidateResultVO;
+import cn.cug.sxy.api.vo.*;
 
 /**
  * @version 1.0
@@ -41,6 +38,14 @@ public interface IStructureTemplateService {
     Response<TemplateBasePageVO> queryTemplates(TemplateQueryRequestDTO requestDTO);
 
     /**
+     * 删除结构树模板
+     *
+     * @param requestDTO 编辑状态请求DTO
+     * @return 是否编辑成功
+     */
+    Response<Boolean> editTemplateStatus(TemplateEditStatusRequestDTO requestDTO);
+
+    /**
      * 校验结构树模板
      *
      * @param templateId 模板ID
@@ -52,9 +57,9 @@ public interface IStructureTemplateService {
      * 创建模板新版本
      *
      * @param requestDTO 新版本请求DTO
-     * @return 新版本详情
+     * @return 新版本基本信息
      */
-    Response<TemplateDetailVO> createNewVersion(TemplateNewVersionRequestDTO requestDTO);
+    Response<TemplateBaseVO> createNewVersion(TemplateNewVersionRequestDTO requestDTO);
 
     /**
      * 添加节点
@@ -71,6 +76,22 @@ public interface IStructureTemplateService {
      * @return 移动结果
      */
     Response<Boolean> moveNode(TemplateMoveNodeRequestDTO requestDTO);
+
+    /**
+     * 启用节点（级联启用所有子节点）
+     *
+     * @param nodeId 节点ID
+     * @return 启用结果
+     */
+    Response<Boolean> enableNode(Long nodeId);
+
+    /**
+     * 禁用节点（级联禁用所有子节点）
+     *
+     * @param nodeId 节点ID
+     * @return 禁用结果
+     */
+    Response<Boolean> disableNode(Long nodeId);
 
     /**
      * 删除节点

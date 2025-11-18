@@ -27,10 +27,6 @@ public class UsageConfigCombinationPO {
      */
     private String combinationName;
     /**
-     * 排序序号
-     */
-    private Integer sortOrder;
-    /**
      * 创建时间
      */
     private LocalDateTime createdTime;

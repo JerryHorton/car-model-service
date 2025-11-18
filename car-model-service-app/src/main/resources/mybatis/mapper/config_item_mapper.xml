@@ -11,21 +11,25 @@
         <result column="item_value" property="itemValue"/>
         <result column="status" property="status"/>
         <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
 
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
-        id, category_id, item_code, item_name, item_value, status, creator, created_time, updated_time
+        id, category_id, item_code, item_name, item_value, status, creator, current_editor, edit_status, created_time, updated_time
     </sql>
 
     <!-- 插入配置项 -->
     <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.ConfigItemPO" useGeneratedKeys="true"
             keyProperty="id">
-        INSERT INTO config_item (category_id, item_code, item_name, item_value, status, creator, created_time,
+        INSERT INTO config_item (category_id, item_code, item_name, item_value, status, creator, current_editor,
+                                 edit_status, created_time,
                                  updated_time)
-        VALUES (#{categoryId}, #{itemCode}, #{itemName}, #{itemValue}, #{status}, #{creator}, #{createdTime},
+        VALUES (#{categoryId}, #{itemCode}, #{itemName}, #{itemValue}, #{status}, #{creator}, #{currentEditor},
+                #{editStatus}, #{createdTime},
                 #{updatedTime})
     </insert>
 
@@ -45,6 +49,22 @@
             updated_time = #{updatedTime}
         </set>
         WHERE id = #{id}
+    </update>
+
+    <update id="removeEditor">
+        UPDATE config_item
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL'
+        WHERE id = #{itemId}
+          AND current_editor = #{editor}
+    </update>
+
+    <update id="updateCurrentEditor">
+        UPDATE config_item
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING'
+        WHERE id = #{categoryId}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
     </update>
 
     <!-- 根据ID查询配置项 -->

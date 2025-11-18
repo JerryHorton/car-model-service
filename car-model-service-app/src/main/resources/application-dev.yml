@@ -19,7 +19,7 @@ spring:
     # password: 123456
     password: root123
     # url: jdbc:mysql://127.0.0.1:13306/car_model?useUnicode=true&characterEncoding=utf8&autoReconnect=true&zeroDateTimeBehavior=convertToNull&serverTimezone=UTC&useSSL=true
-    url: jdbc:mysql://192.168.2.9:3307/car_model?useUnicode=true&characterEncoding=utf8&autoReconnect=true&zeroDateTimeBehavior=convertToNull&serverTimezone=UTC&useSSL=true
+    url: jdbc:mysql://192.168.2.219:3307/car_model?useUnicode=true&characterEncoding=utf8&autoReconnect=true&zeroDateTimeBehavior=convertToNull&serverTimezone=UTC&useSSL=true
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       pool-name: Retail_HikariCP
@@ -32,9 +32,15 @@ spring:
       connection-test-query: SELECT 1
     type: com.zaxxer.hikari.HikariDataSource
 
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 20MB
+      max-request-size: 20MB
+
   # RabbitMQ配置
   rabbitmq:
-    host: 192.168.2.9
+    host: 192.168.2.219
     port: 5672
     username: admin
     password: admin
@@ -42,10 +48,31 @@ spring:
       default: default
       model-icon-upload: model-icon-upload
     deadletter:
-      handler:
-        type: dynamic  # 使用动态处理器
       queues:
         - "file.upload.dlq"
+        - "default.dlq"
+    maintenance:
+      recover-unpublished:
+        enabled: true
+        initial-delay: 1000
+        fixed-delay: 6000
+      retry-failed:
+        enabled: true
+        initial-delay: 2000
+        fixed-delay: 6000
+      full-recovery:
+        enabled: false
+        initial-delay: 60000
+        fixed-delay: 600000
+      health-report:
+        enabled: false
+        initial-delay: 120000
+        fixed-delay: 1800000
+      recover-timeout:
+        enabled: true
+        initial-delay: 10000
+        fixed-delay: 6000
+        seconds: 120
     modules:
       default:
         exchange: default.exchange
@@ -91,7 +118,7 @@ redis:
   sdk:
     config:
       # host: 127.0.0.1
-      host: 192.168.2.9
+      host: 192.168.2.219
       # port: 16379
       port: 6380
       username: default
@@ -120,7 +147,7 @@ vin:
 minio:
   # MinIO服务地址
   # endpoint: http://localhost:9000
-  endpoint: http://192.168.2.9:9000
+  endpoint: http://192.168.2.219:9000
   # 访问密钥
   # access-key: minioadmin
   access-key: admin
@@ -136,7 +163,7 @@ dubbo:
     version: 1.0
   registry:
     id: nacos-registry
-    address: nacos://192.168.2.9:8848
+    address: nacos://192.168.2.219:8848
   protocol:
     name: dubbo
     port: 20880

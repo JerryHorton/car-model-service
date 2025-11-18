@@ -26,10 +26,15 @@ public enum ResponseCode {
     PARENT_WORK_HOUR_NOT_FOUND_ERROR("ERR_BIZ_103", "父工时不存在"),
     PARENT_WORK_HOUR_MUST_BE_MAIN_ERROR("ERR_BIZ_104", "父工时必须为主工时"),
     CANNOT_DELETE_MAIN_WORK_HOUR_WITH_SUBS_ERROR("ERR_BIZ_105", "主工时有子工时时不能删除"),
+    WORK_HOUR_FORMAT_NOT_FOUND_ERROR("ERR_BIZ_106", "工时模板不存在"),
+    WORK_HOUR_EXISTS_ERROR("ERR_BIZ_107", "工时已存在"),
 
     // 模板相关错误码
     TEMPLATE_NOT_FOUND("ERR_BIZ_202", "模板不存在"),
     TEMPLATE_READ_ERROR("ERR_BIZ_203", "模板读取失败"),
+    EXCEL_PARSE_ERROR("ERR_BIZ_204", "Excel解析失败"),
+    FILE_UPLOAD_ERROR("ERR_BIZ_205", "文件上传失败"),
+    FILE_DOWNLOAD_ERROR("ERR_BIZ_206", "文件下载失败"),
 
     // 备件相关错误码
     PART_CODE_EXISTS_ERROR("ERR_BIZ_301", "备件编码已存在"),
@@ -42,7 +47,7 @@ public enum ResponseCode {
     USAGE_NOT_FOUND("ERR_BIZ_401", "用法不存在"),
     PART_NOT_FOUND("ERR_BIZ_402", "备件不存在"),
 
-    ;
+    EXCEL_READ_ERROR("ERR_BIZ_501", "Excel读取失败");
 
     private String code;
     private String info;

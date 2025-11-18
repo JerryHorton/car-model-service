@@ -22,6 +22,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class CarModelCreateRequestDTO {
 
     /**
+     * 业务ID（标识图标文件上传任务）
+     */
+    @NotBlank(message = "业务ID不能为空")
+    private String bizId;
+    /**
      * 车型编码
      */
     @NotBlank(message = "车型编码不能为空")
@@ -47,17 +52,12 @@ public class CarModelCreateRequestDTO {
     @NotNull(message = "车系ID不能为空")
     private Long seriesId;
     /**
-     * 车型图标文件
-     */
-    private MultipartFile iconFile;
-    /**
      * 车型描述
      */
     private String description;
     /**
-     * 创建者
+     * 车型图标文件
      */
-    @NotBlank(message = "创建者不能为空")
-    private String creator;
+    private MultipartFile iconFile;
 
 }

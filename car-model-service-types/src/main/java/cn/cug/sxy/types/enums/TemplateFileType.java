@@ -20,6 +20,12 @@ public enum TemplateFileType {
             return "templates/workhour/template.xlsx";
         }
     },
+    WORK_HOUR_FORMAT_TEMPLATE("work_hour_format") {
+        @Override
+        public String generateTemplatePath() {
+            return "templates/workhourformat/template.xlsx";
+        }
+    },
     PART_HOUR("part_hour") {
         @Override
         public String generateTemplatePath() {

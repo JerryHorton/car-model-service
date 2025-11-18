@@ -14,23 +14,23 @@ import lombok.Getter;
 @AllArgsConstructor
 public enum PowerType {
 
-    GASOLINE("gasoline", "汽油"),
-    DIESEL("diesel", "柴油"),
-    HYBRID("hybrid", "混合动力"),
-    ELECTRIC("electric", "纯电动");
+    GASOLINE("GASOLINE", "汽油"),
+    DIESEL("DIESEL", "柴油"),
+    HYBRID("HYBRID", "混合动力"),
+    ELECTRIC("ELECTRIC", "纯电动");
 
     private final String code;
     private final String info;
 
     public static PowerType fromCode(String code) {
         switch (code) {
-            case "gasoline":
+            case "GASOLINE":
                 return GASOLINE;
-            case "diesel":
+            case "DIESEL":
                 return DIESEL;
-            case " hybrid":
+            case " HYBRID":
                 return HYBRID;
-            case "electric":
+            case "ELECTRIC":
                 return ELECTRIC;
             default:
                 throw new IllegalArgumentException("Invalid PowerType code: " + code);

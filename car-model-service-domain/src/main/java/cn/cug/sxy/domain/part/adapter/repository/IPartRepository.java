@@ -5,7 +5,6 @@ import cn.cug.sxy.domain.part.model.entity.PartEntity;
 import cn.cug.sxy.domain.part.model.valobj.PartCode;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
-import cn.cug.sxy.types.enums.Status;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -121,23 +120,8 @@ public interface IPartRepository {
      * 上传备件工时关联模板
      *
      * @param file 模板文件
-     * @return 上传结果信息
      */
-    String uploadTemplate(MultipartFile file);
-
-    /**
-     * 获取备件工时关联模板信息
-     *
-     * @return 模板信息
-     */
-    String getTemplateInfo();
-
-    /**
-     * 检查备件工时关联模板是否存在
-     *
-     * @return 是否存在
-     */
-    boolean isTemplateExists();
+    void uploadTemplate(MultipartFile file);
 
     /**
      * 获取备件工时关联模板文件
@@ -145,5 +129,32 @@ public interface IPartRepository {
      * @return 模板文件字节数组
      */
     byte[] getPartHourTemplate();
+
+    /**
+     * 清除备件的编辑人
+     *
+     * @param partId 备件ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int removeEditor(PartId partId, String editor);
+
+    /**
+     * 更新备件当前编辑人
+     *
+     * @param partEntity 备件实体
+     * @param editor     编辑人
+     * @return 更新影响的行数
+     */
+    int updateCurrentEditor(PartEntity partEntity, String editor);
+
+    /**
+     * 占用备件原子锁
+     *
+     * @param partId 备件ID
+     * @param editor 编辑人
+     * @return 是否占用成功
+     */
+    boolean occupyAtomic(PartId partId, String editor);
 
 }

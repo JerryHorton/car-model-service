@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,8 +13,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class TemplateStructurePO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class TemplateStructurePO extends BasePO {
 
     /**
      * 主键ID
@@ -34,21 +40,9 @@ public class TemplateStructurePO {
      * 版本号
      */
     private String version;
-    /**
-     * 状态：禁用、启用、删除
-     */
-    private String status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
+     /**
+      * 源模板ID
+      */
+    private Long sourceTemplateId;
 
 }

@@ -1,26 +1,31 @@
 package cn.cug.sxy.trigger.http;
 
 import cn.cug.sxy.api.IWorkHourService;
-import cn.cug.sxy.api.dto.WorkHourCreateRequestDTO;
-import cn.cug.sxy.api.dto.WorkHourUpdateRequestDTO;
+import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
-import cn.cug.sxy.api.vo.WorkHourBatchUploadResultVO;
-import cn.cug.sxy.api.vo.WorkHourTreeVO;
-import cn.cug.sxy.api.vo.WorkHourVO;
+import cn.cug.sxy.api.vo.*;
+import cn.cug.sxy.domain.draft.service.EditDraftService;
+import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
+import cn.cug.sxy.domain.draft.service.merge.WorkHourDraftMerge;
+import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourBatchUploadResultEntity;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourEntity;
+import cn.cug.sxy.domain.workhour.model.valobj.SubWorkHourTemplateInfo;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourCode;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
+import cn.cug.sxy.domain.workhour.model.valobj.WorkHourPage;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourType;
 import cn.cug.sxy.domain.workhour.service.IWorkHourCommandService;
 import cn.cug.sxy.domain.workhour.service.IWorkHourQueryService;
 import cn.cug.sxy.trigger.http.converter.ToVOConverter;
+import cn.cug.sxy.trigger.http.util.ControllerHelper;
+import cn.cug.sxy.trigger.http.util.DraftQueryHelper;
 import cn.cug.sxy.types.enums.ResponseCode;
+import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.types.exception.AppException;
 import cn.cug.sxy.types.utils.TemplateFileUtil;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.dubbo.config.annotation.DubboService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -43,67 +48,59 @@ import java.util.stream.Collectors;
 @RestController
 @CrossOrigin("*")
 @RequestMapping("/api/v1/workhour/")
-@DubboService(version = "1.0")
 public class WorkHourController implements IWorkHourService {
 
     private final IWorkHourQueryService workHourQueryService;
     private final IWorkHourCommandService workHourCommandService;
+    private final WorkHourDraftMerge workHourDraftMerge;
     private final ToVOConverter toVOConverter;
+    private final EditDraftService editDraftService;
 
     public WorkHourController(
             IWorkHourQueryService workHourQueryService,
             IWorkHourCommandService workHourCommandService,
-            ToVOConverter toVOConverter) {
+            WorkHourDraftMerge workHourDraftMerge,
+            ToVOConverter toVOConverter, EditDraftService editDraftService) {
         this.workHourQueryService = workHourQueryService;
         this.workHourCommandService = workHourCommandService;
+        this.workHourDraftMerge = workHourDraftMerge;
         this.toVOConverter = toVOConverter;
+        this.editDraftService = editDraftService;
     }
 
     @RequestMapping(value = "create_main", method = RequestMethod.POST)
     @Override
     public Response<WorkHourVO> createMainWorkHour(@RequestBody @Valid WorkHourCreateRequestDTO requestDTO) {
-        try {
-            log.info("创建主工时 code={}, description={}, type={}, creator={}",
-                    requestDTO.getCode(), requestDTO.getDescription(), requestDTO.getType(), requestDTO.getCreator());
-            WorkHourEntity workHourEntity = workHourCommandService.createMainWorkHour(
+        log.info("创建主工时 code={}, description={}, type={}, creator={}",
+                requestDTO.getCode(), requestDTO.getDescription(), requestDTO.getType(), requestDTO.getCreator());
+
+        return ControllerHelper.execute(() -> {
+            WorkHourEntity workHourEntity = WorkHourEntity.create(
                     new WorkHourCode(requestDTO.getCode()),
                     requestDTO.getDescription(),
-                    requestDTO.getStandardHours(),
+                    null,
                     WorkHourType.fromCode(requestDTO.getType()),
+                    null,
+                    null,
                     requestDTO.getCreator()
             );
+            // 创建主工时
+            workHourEntity = workHourCommandService.createMainWorkHourDraft(workHourEntity, CurrentUserContext.sessionId(), CurrentUserContext.scopeId());
             WorkHourVO workHourVO = toVOConverter.convertToWorkHourVO(workHourEntity);
-            log.info("创建主工时成功 id={}, code={}", workHourEntity.getId().getId(), requestDTO.getCode());
+            log.info("创建主工时成功 , code={}", requestDTO.getCode());
 
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建主工时失败 code={}", requestDTO.getCode(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建主工时异常 code={}", requestDTO.getCode(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return workHourVO;
+        }, "创建主工时 code=" + requestDTO.getCode());
     }
 
     @RequestMapping(value = "create_sub", method = RequestMethod.POST)
     @Override
     public Response<WorkHourVO> createSubWorkHour(@RequestBody @Valid WorkHourCreateRequestDTO requestDTO) {
-        try {
-            log.info("创建子工时 code={}, parentId={}, stepOrder={}, creator={}",
-                    requestDTO.getCode(), requestDTO.getParentId(), requestDTO.getStepOrder(), requestDTO.getCreator());
-            WorkHourEntity workHourEntity = workHourCommandService.createSubWorkHour(
+        log.info("创建子工时 code={}, parentId={}, stepOrder={}, creator={}",
+                requestDTO.getCode(), requestDTO.getParentId(), requestDTO.getStepOrder(), requestDTO.getCreator());
+
+        return ControllerHelper.execute(() -> {
+            WorkHourEntity workHourEntity = WorkHourEntity.create(
                     new WorkHourCode(requestDTO.getCode()),
                     requestDTO.getDescription(),
                     requestDTO.getStandardHours(),
@@ -112,29 +109,13 @@ public class WorkHourController implements IWorkHourService {
                     requestDTO.getStepOrder(),
                     requestDTO.getCreator()
             );
+            // 创建子工时
+            workHourEntity = workHourCommandService.createSubWorkHourDraft(workHourEntity, CurrentUserContext.sessionId(), CurrentUserContext.scopeId());
             WorkHourVO workHourVO = toVOConverter.convertToWorkHourVO(workHourEntity);
-            log.info("创建子工时成功 id={}, code={}", workHourEntity.getId().getId(), requestDTO.getCode());
+            log.info("创建子工时成功 code={}", requestDTO.getCode());
 
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建子工时失败 code={}", requestDTO.getCode(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建子工时异常 code={}", requestDTO.getCode(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return workHourVO;
+        }, "创建子工时 code=" + requestDTO.getCode());
     }
 
     @RequestMapping(value = "batch_upload_sub", method = RequestMethod.POST)
@@ -143,89 +124,45 @@ public class WorkHourController implements IWorkHourService {
             @RequestParam("file") MultipartFile file,
             @RequestParam("parentId") Long parentId,
             @RequestParam("creator") String creator) {
-        try {
-            log.info("批量上传子工时 parentId={}, creator={}, fileName={}, fileSize={}",
-                    parentId, creator, file.getOriginalFilename(), file.getSize());
+        log.info("批量上传子工时 parentId={}, creator={}, fileName={}, fileSize={}",
+                parentId, creator, file.getOriginalFilename(), file.getSize());
+
+        return ControllerHelper.execute(() -> {
             // 验证文件
             if (file.isEmpty()) {
-                return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                        .code(ResponseCode.ILLEGAL_PARAMETER.getCode())
-                        .info("上传文件不能为空")
-                        .build();
+                throw new AppException("上传文件不能为空");
             }
             // 验证文件类型
             String fileName = file.getOriginalFilename();
             if (fileName == null || (!fileName.endsWith(".xlsx") && !fileName.endsWith(".xls"))) {
-                return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                        .code(ResponseCode.ILLEGAL_PARAMETER.getCode())
-                        .info("只支持Excel文件格式(.xlsx/.xls)")
-                        .build();
+                throw new AppException("只支持Excel文件格式(.xlsx/.xls)");
             }
             // 验证文件大小（限制为5MB）
             if (file.getSize() > 5 * 1024 * 1024) {
-                return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                        .code(ResponseCode.ILLEGAL_PARAMETER.getCode())
-                        .info("文件大小不能超过5MB")
-                        .build();
+                throw new AppException("文件大小不能超过5MB");
             }
             // 调用服务处理批量上传
-            List<WorkHourBatchUploadResultEntity> results = workHourCommandService.batchUploadSubWorkHours(
+            List<WorkHourBatchUploadResultEntity> results = workHourCommandService.batchUploadSubWorkHoursDraft(
                     file, new WorkHourId(parentId), creator);
             log.info("批量上传子工时成功 parentId={}, 处理记录数={}", parentId, results.size());
 
-            return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(results.stream().map(toVOConverter::convertToWorkHourBatchUploadResultVO).collect(Collectors.toList()))
-                    .build();
-        } catch (AppException e) {
-            log.error("批量上传子工时失败 parentId={}", parentId, e);
-
-            return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("批量上传子工时异常 parentId={}", parentId, e);
-
-            return Response.<List<WorkHourBatchUploadResultVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return results.stream().map(toVOConverter::convertToWorkHourBatchUploadResultVO).collect(Collectors.toList());
+        }, "批量上传子工时 parentId=" + parentId);
     }
 
     @RequestMapping(value = "upload_template", method = RequestMethod.POST)
-    public Response<String> uploadTemplate(@RequestParam("file") MultipartFile file) {
-        try {
-            log.info("上传工时批量上传模板 fileName={}, fileSize={}",
-                    file.getOriginalFilename(), file.getSize());
+    public Response<Boolean> uploadTemplate(@RequestParam("file") MultipartFile file) {
+        log.info("上传工时批量上传模板 fileName={}, fileSize={}",
+                file.getOriginalFilename(), file.getSize());
+
+        return ControllerHelper.executeWithFailureData(() -> {
             // 验证文件
             TemplateFileUtil.validateTemplateFile(file);
             // 调用服务上传模板
-            String result = workHourCommandService.uploadTemplate(file);
+            workHourCommandService.uploadTemplate(file);
             log.info("工时批量上传模板上传成功");
-
-            return Response.<String>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(result)
-                    .build();
-        } catch (AppException e) {
-            log.error("上传工时批量上传模板失败", e);
-
-            return Response.<String>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("上传工时批量上传模板异常", e);
-
-            return Response.<String>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return true;
+        }, "上传工时批量上传模板 fileName=" + file.getOriginalFilename(), false);
     }
 
     @RequestMapping(value = "download_template", method = RequestMethod.GET)
@@ -252,264 +189,225 @@ public class WorkHourController implements IWorkHourService {
         }
     }
 
-    @RequestMapping(value = "template_info", method = RequestMethod.GET)
-    public Response<String> getTemplateInfo() {
-        try {
-            log.info("获取工时批量上传模板信息");
-            String templateInfo = workHourCommandService.getTemplateInfo();
-
-            return Response.<String>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(templateInfo)
-                    .build();
-        } catch (AppException e) {
-            log.error("获取工时批量上传模板信息失败", e);
-
-            return Response.<String>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("获取工时批量上传模板信息异常", e);
-
-            return Response.<String>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
-    }
-
     @RequestMapping(value = "update", method = RequestMethod.POST)
     @Override
     public Response<WorkHourVO> updateWorkHour(@RequestBody @Valid WorkHourUpdateRequestDTO requestDTO) {
-        try {
-            log.info("更新工时 workHourId={}", requestDTO.getWorkHourId());
-            WorkHourEntity workHourEntity = workHourCommandService.updateWorkHour(
+        log.info("更新工时 workHourId={}", requestDTO.getWorkHourId());
+
+        return ControllerHelper.execute(() -> {
+            WorkHourEntity workHourEntity = workHourCommandService.updateWorkHourWithDraft(
                     new WorkHourId(requestDTO.getWorkHourId()),
+                    requestDTO.getCode(),
                     requestDTO.getDescription(),
                     requestDTO.getStandardHours(),
-                    requestDTO.getStepOrder()
+                    requestDTO.getStepOrder(),
+                    null,
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId()
             );
             WorkHourVO workHourVO = toVOConverter.convertToWorkHourVO(workHourEntity);
             log.info("更新工时成功 workHourId={}", requestDTO.getWorkHourId());
 
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("更新工时失败 workHourId={}", requestDTO.getWorkHourId(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("更新工时异常 workHourId={}", requestDTO.getWorkHourId(), e);
-
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return workHourVO;
+        }, "更新工时 workHourId=" + requestDTO.getWorkHourId());
     }
 
-    @RequestMapping(value = "query_main", method = RequestMethod.GET)
+    @RequestMapping(value = "query_main", method = RequestMethod.POST)
     @Override
-    public Response<List<WorkHourVO>> queryAllMainWorkHours() {
-        try {
-            log.info("查询所有主工时");
-            List<WorkHourEntity> workHourEntities = workHourQueryService.getAllMainWorkHours();
-            List<WorkHourVO> workHourVOs = workHourEntities.stream()
+    public Response<WorkHourBasePageVO> queryMainWorkHours(@RequestBody @Valid WorkHourQueryRequestDTO requestDTO) {
+        // 分页参数
+        int pageNo = requestDTO.getPageNo() != null ? requestDTO.getPageNo() : 1;
+        int pageSize = requestDTO.getPageSize() != null ? requestDTO.getPageSize() : 10;
+        String statusStr = requestDTO.getStatus();
+        String codeKeyword = requestDTO.getCodeKeyword();
+        Long usageId = requestDTO.getUsageId();
+        log.info("查询主工时 usageId={}, statusStr={}, codeKeyword={}, pageNo={}, pageSize={}",
+                usageId, statusStr, codeKeyword, pageNo, pageSize);
+
+        return ControllerHelper.execute(() -> {
+            WorkHourPage workHourPage = workHourQueryService.getMainWorkHours(usageId, codeKeyword, statusStr != null ? Status.fromCode(statusStr) : null, pageNo, pageSize);
+            List<WorkHourEntity> mergedWorkHourEntities = workHourDraftMerge.mergeList(workHourPage.getWorkHours());
+            List<WorkHourVO> workHourVOs = mergedWorkHourEntities.stream()
                     .map(toVOConverter::convertToWorkHourVO)
                     .collect(Collectors.toList());
-            log.info("查询所有主工时成功，数量={}", workHourVOs.size());
+            log.info("查询主工时成功，数量={}", workHourVOs.size());
 
-            return Response.<List<WorkHourVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVOs)
+            return WorkHourBasePageVO.builder()
+                    .pageNo(workHourPage.getCurrentPage())
+                    .pageSize(pageSize)
+                    .total(workHourPage.getTotal())
+                    .totalPages(workHourPage.getTotalPages())
+                    .workHours(workHourVOs)
                     .build();
-        } catch (Exception e) {
-            log.error("查询所有主工时异常", e);
-
-            return Response.<List<WorkHourVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+        }, "查询主工时");
     }
 
     @RequestMapping(value = "query_sub", method = RequestMethod.GET)
     @Override
-    public Response<List<WorkHourVO>> querySubWorkHoursByParentId(Long parentId) {
-        try {
-            log.info("根据父ID查询子工时 parentId={}", parentId);
+    public Response<List<WorkHourVO>> querySubWorkHoursByParentId(@RequestParam Long parentId) {
+        log.info("根据父ID查询子工时 parentId={}", parentId);
+
+        return ControllerHelper.execute(() -> {
             List<WorkHourEntity> workHourEntities = workHourQueryService.getByParentId(new WorkHourId(parentId));
-            List<WorkHourVO> workHourVOs = workHourEntities.stream()
+            List<WorkHourEntity> mergedWorkHourEntities = workHourDraftMerge.mergeList(workHourEntities);
+            List<WorkHourVO> workHourVOs = mergedWorkHourEntities.stream()
                     .map(toVOConverter::convertToWorkHourVO)
                     .collect(Collectors.toList());
             log.info("根据父ID查询子工时成功 parentId={}, 数量={}", parentId, workHourVOs.size());
 
-            return Response.<List<WorkHourVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVOs)
-                    .build();
-        } catch (Exception e) {
-            log.error("根据父ID查询子工时异常 parentId={}", parentId, e);
-
-            return Response.<List<WorkHourVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return workHourVOs;
+        }, "根据父ID查询子工时 parentId=" + parentId);
     }
 
     @RequestMapping(value = "query_tree", method = RequestMethod.GET)
     @Override
-    public Response<WorkHourTreeVO> queryWorkHourTree(Long workHourId) {
-        try {
-            log.info("查询工时树结构 workHourId={}", workHourId);
+    public Response<WorkHourTreeVO> queryWorkHourTree(@RequestParam Long workHourId) {
+        log.info("查询工时树结构 workHourId={}", workHourId);
+
+        return ControllerHelper.execute(() -> {
             WorkHourEntity workHourEntity = workHourQueryService.getWorkHourTree(new WorkHourId(workHourId));
             WorkHourTreeVO workHourTreeVO = toVOConverter.convertToWorkHourTreeVO(workHourEntity);
             log.info("查询工时树结构成功 workHourId={}", workHourId);
 
-            return Response.<WorkHourTreeVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourTreeVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("查询工时树结构异常 workHourId={}", workHourId, e);
-
-            return Response.<WorkHourTreeVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("查询工时树结构异常 workHourId={}", workHourId, e);
-
-            return Response.<WorkHourTreeVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return workHourTreeVO;
+        }, "查询工时树结构 workHourId=" + workHourId);
     }
 
-    @RequestMapping(value = "detail", method = RequestMethod.GET)
+    @RequestMapping(value = "detail", method = RequestMethod.POST)
     @Override
-    public Response<WorkHourVO> getWorkHourDetail(Long workHourId) {
-        try {
-            log.info("查询工时详情 workHourId={}", workHourId);
+    public Response<WorkHourVO> queryWorkHourDetail(@RequestBody @Valid WorkHourDetailQueryRequestDTO requestDTO) {
+        Long workHourId = requestDTO.getWorkHourId();
+        Boolean isDraft = requestDTO.getIsDraft() != null ? requestDTO.getIsDraft() : true;
+        log.info("查询工时详情 workHourId={}, isDraft={}", workHourId, isDraft);
+
+        return ControllerHelper.execute(() -> {
+            // 查询正式数据
             WorkHourEntity workHourEntity = workHourQueryService.getById(new WorkHourId(workHourId));
             if (workHourEntity == null) {
                 throw new AppException(ResponseCode.WORK_HOUR_NOT_FOUND_ERROR);
             }
+            // 合并草稿结果
+            if (isDraft) {
+                workHourEntity = workHourDraftMerge.merge(workHourEntity);
+            }
             WorkHourVO workHourVO = toVOConverter.convertToWorkHourVO(workHourEntity);
-            log.info("查询工时详情成功 workHourId={}", workHourId);
+            log.info("查询工时详情成功 workHourId={}, isDraft={}", workHourId, isDraft);
 
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(workHourVO)
-                    .build();
-        } catch (Exception e) {
-            log.error("查询工时详情异常 workHourId={}", workHourId, e);
+            return workHourVO;
+        }, "查询工时详情 workHourId=" + workHourId);
+    }
 
-            return Response.<WorkHourVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+    @RequestMapping(value = "query_draft", method = RequestMethod.POST)
+    @Override
+    public Response<WorkHourDraftPageVO> queryWorkHourDraft(@RequestBody @Valid EditDraftQueryRequestDTO requestDTO) {
+        return DraftQueryHelper.queryDraftWithCustomPageVO(
+                requestDTO,
+                editDraftService,
+                toVOConverter::convertToWorkHourDraftVO,
+                (draftVOs, total, pageNo, pageSize, totalPages) ->
+                        WorkHourDraftPageVO.builder()
+                                .workHourDrafts(draftVOs)
+                                .total(total)
+                                .pageNo(pageNo)
+                                .pageSize(pageSize)
+                                .totalPages(totalPages)
+                                .build(),
+                "工时模板"
+        );
+    }
+
+    @RequestMapping(value = "query_by_part", method = RequestMethod.GET)
+    @Override
+    public Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(@RequestParam Long partId) {
+        log.info("根据备件ID查询工时树列表 partId={}", partId);
+
+        return ControllerHelper.execute(() -> {
+            List<WorkHourEntity> workHourEntities = workHourQueryService.getWorkHourTreeByPartId(
+                    new PartId(partId));
+            // 合并草稿
+            List<WorkHourEntity> mergedWorkHourEntities = workHourDraftMerge.mergeList(workHourEntities);
+            // 转换为VO列表
+            List<WorkHourTreeVO> workHourTreeVOs = mergedWorkHourEntities.stream()
+                    .map(toVOConverter::convertToWorkHourTreeVO)
+                    .collect(Collectors.toList());
+            log.info("根据备件ID查询工时树列表成功 partId={}, 数量={}", partId, workHourTreeVOs.size());
+
+            return workHourTreeVOs;
+        }, "根据备件ID查询工时树列表 partId=" + partId);
     }
 
     @RequestMapping(value = "enable", method = RequestMethod.POST)
     @Override
-    public Response<Boolean> enableWorkHour(Long workHourId) {
-        try {
-            log.info("启用工时 workHourId={}", workHourId);
-            boolean result = workHourCommandService.enableWorkHour(new WorkHourId(workHourId));
+    public Response<Boolean> enableWorkHour(@RequestParam Long workHourId) {
+        log.info("启用工时 workHourId={}", workHourId);
+
+        return ControllerHelper.execute(() -> {
+            boolean result = workHourCommandService.enableWorkHourWithDraft(new WorkHourId(workHourId));
             log.info("启用工时成功 workHourId={}", workHourId);
 
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(result)
-                    .build();
-        } catch (AppException e) {
-            log.error("启用工时失败 workHourId={}", workHourId, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("启用工时异常 workHourId={}", workHourId, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return result;
+        }, "启用工时 workHourId=" + workHourId);
     }
 
     @RequestMapping(value = "disable", method = RequestMethod.POST)
     @Override
-    public Response<Boolean> disableWorkHour(Long workHourId) {
-        try {
-            log.info("禁用工时 workHourId={}", workHourId);
-            boolean result = workHourCommandService.disableWorkHour(new WorkHourId(workHourId));
-            log.info("禁用工时成功 workHourId={}", workHourId);
+    public Response<Boolean> disableWorkHour(@RequestParam Long workHourId) {
+        log.info("禁用工时 workHourId={}", workHourId);
 
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(result)
-                    .build();
-        } catch (AppException e) {
-            log.error("禁用工时失败 workHourId={}", workHourId, e);
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("禁用工时异常 workHourId={}", workHourId, e);
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+        return ControllerHelper.executeWithFailureData(() -> {
+            boolean result = workHourCommandService.disableWorkHourWithDraft(new WorkHourId(workHourId));
+            log.info("禁用工时成功 workHourId={}", workHourId);
+            return result;
+        }, "禁用工时 workHourId=" + workHourId, false);
     }
 
     @RequestMapping(value = "delete", method = RequestMethod.POST)
     @Override
-    public Response<Boolean> deleteWorkHour(Long workHourId) {
-        try {
-            log.info("删除工时 workHourId={}", workHourId);
-            boolean result = workHourCommandService.deleteWorkHour(new WorkHourId(workHourId));
-            log.info("删除工时成功 workHourId={}", workHourId);
+    public Response<Boolean> deleteWorkHour(@RequestParam Long workHourId) {
+        log.info("删除工时 workHourId={}", workHourId);
 
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(result)
-                    .build();
-        } catch (AppException e) {
-            log.error("删除工时失败 workHourId={}", workHourId, e);
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("删除工时异常 workHourId={}", workHourId, e);
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+        return ControllerHelper.executeWithFailureData(() -> {
+            boolean result = workHourCommandService.deleteWorkHourWithDraft(new WorkHourId(workHourId));
+            log.info("删除工时成功 workHourId={}", workHourId);
+            return result;
+        }, "删除工时 workHourId=" + workHourId, false);
+    }
+
+    @RequestMapping(value = "create_from_template", method = RequestMethod.POST)
+    @Override
+    public Response<WorkHourTreeVO> createWorkHourTreeFromTemplate(@RequestBody @Valid WorkHourCreateFromTemplateRequestDTO requestDTO) {
+        log.info("从模板创建工时树 mainCode={}, partId={}, usageId={}, creator={}, subWorkHoursCount={}",
+                requestDTO.getMainCode(), requestDTO.getPartId(),
+                requestDTO.getUsageId(),
+                requestDTO.getCreator(), requestDTO.getSubWorkHours().size());
+
+        return ControllerHelper.execute(() -> {
+            // 在Controller层将DTO转换为领域对象
+            List<SubWorkHourTemplateInfo> subWorkHourInfos = requestDTO.getSubWorkHours().stream()
+                    .map(dto -> new SubWorkHourTemplateInfo(
+                            dto.getCode(),
+                            dto.getDescription(),
+                            dto.getStandardHours(),
+                            dto.getStepOrder()
+                    ))
+                    .collect(Collectors.toList());
+            // 调用领域服务
+            WorkHourEntity workHourEntity = workHourCommandService.createWorkHourTreeFromTemplateDraft(
+                    requestDTO.getMainCode(),
+                    requestDTO.getMainDescription(),
+                    subWorkHourInfos,
+                    requestDTO.getPartId(),
+                    requestDTO.getUsageId(),
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId(),
+                    requestDTO.getCreator()
+            );
+            // 转换为VO（需要合并草稿）
+            WorkHourTreeVO workHourTreeVO = toVOConverter.convertToWorkHourTreeVO(workHourEntity);
+            log.info("从模板创建工时树成功 mainCode={}", requestDTO.getMainCode());
+
+            return workHourTreeVO;
+        }, "从模板创建工时树 mainCode=" + requestDTO.getMainCode());
     }
 
 } 

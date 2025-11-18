@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.IEditDraftDao">
+
+    <resultMap id="DraftMap" type="cn.cug.sxy.infrastructure.dao.po.EditDraftPO">
+        <id column="id" property="id"/>
+        <result column="scope_id" property="scopeId"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="biz_type" property="bizType"/>
+        <result column="operator" property="operator"/>
+        <result column="op_type" property="opType"/>
+        <result column="target_id" property="targetId"/>
+        <result column="seq_no" property="seqNo"/>
+        <result column="new_content" property="newContent"/>
+        <result column="status" property="status"/>
+        <result column="remark" property="remark"/>
+        <result column="created_time" property="createdTime"/>
+    </resultMap>
+
+    <sql id="Base_Columns">id, scope_id, session_id, biz_type, operator, op_type, target_id, seq_no, new_content, status, remark, created_time</sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.EditDraftPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO edit_draft
+        (scope_id, session_id, biz_type, operator, op_type, target_id, seq_no, new_content, status, remark,
+         created_time)
+        VALUES (#{scopeId}, #{sessionId}, #{bizType}, #{operator}, #{opType}, #{targetId}, #{seqNo}, #{newContent},
+                #{status},
+                #{remark}, NOW())
+    </insert>
+
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.EditDraftPO">
+        UPDATE
+        edit_draft
+        <set>
+            <if test="opType != null">op_type = #{opType},</if>
+            <if test="newContent != null">new_content = #{newContent},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="status != null">status = #{status},</if>
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE edit_draft
+        SET status = #{status}
+        WHERE id = #{draftId}
+    </update>
+
+    <update id="updateNewContent">
+        UPDATE edit_draft
+        SET new_content = #{newContent}
+        WHERE target_id = #{targetId}
+          AND scope_id = #{scopeId}
+          AND session_id = #{sessionId}
+    </update>
+
+    <select id="selectByScopeAndSession" resultMap="DraftMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_draft
+        WHERE scope_id = #{scopeId}
+        AND session_id = #{sessionId}
+        AND op_type = #{opType}
+        ORDER BY seq_no DESC
+    </select>
+
+    <select id="nextSeqNo" resultType="java.lang.Integer">
+        SELECT MAX(seq_no)
+        FROM edit_draft
+        WHERE session_id = #{sessionId}
+    </select>
+
+    <select id="selectByUserAndBiz" resultMap="DraftMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_draft
+        WHERE operator = #{username}
+        AND biz_type = #{bizType}
+    </select>
+
+    <select id="selectBySessionAndBiz" resultMap="DraftMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_draft
+        WHERE session_id = #{sessionId}
+        AND biz_type = #{bizType}
+        AND target_id = #{targetId}
+    </select>
+
+    <delete id="deleteBySession">
+        DELETE
+        FROM edit_draft
+        WHERE session_id = #{sessionId}
+    </delete>
+
+    <delete id="deleteByDraftId">
+        DELETE
+        FROM edit_draft
+        WHERE id = #{draftId}
+    </delete>
+
+</mapper>

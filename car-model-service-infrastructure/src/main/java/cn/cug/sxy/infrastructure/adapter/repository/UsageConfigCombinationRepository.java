@@ -7,13 +7,12 @@ import cn.cug.sxy.domain.usage.model.entity.UsageConfigCombinationEntity;
 import cn.cug.sxy.domain.usage.model.valobj.ConfigItemId;
 import cn.cug.sxy.domain.usage.model.valobj.UsageConfigCombinationId;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
-import cn.cug.sxy.infrastructure.converter.UsageConfigCombinationConverter;
-import cn.cug.sxy.infrastructure.converter.UsageConfigCombinationDetailConverter;
+import cn.cug.sxy.infrastructure.dao.converter.UsageConfigCombinationConverter;
+import cn.cug.sxy.infrastructure.dao.converter.UsageConfigCombinationDetailConverter;
 import cn.cug.sxy.infrastructure.dao.IUsageConfigCombinationDao;
 import cn.cug.sxy.infrastructure.dao.po.UsageConfigCombinationPO;
 import cn.cug.sxy.types.exception.AppException;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collections;
@@ -50,32 +49,39 @@ public class UsageConfigCombinationRepository implements IUsageConfigCombination
             throw new IllegalArgumentException("用法配置组合实体不能为空");
         }
         UsageConfigCombinationPO combinationPO = UsageConfigCombinationConverter.toPO(combination);
-        if (combination.getId() == null) {
-            // 插入操作：保存组合和明细
-            int result = combinationDao.insert(combinationPO);
-            if (result > 0) {
-                combination.setId(new UsageConfigCombinationId(combinationPO.getId()));
-                // 保存组合明细
-                saveDetails(combination);
-            }
-        } else {
-            transactionTemplate.execute(status -> {
-                try {
-                    // 更新操作：更新组合信息和明细
-                    int result = combinationDao.update(combinationPO);
-                    if (result > 0) {
-                        // 先删除旧的明细，再保存新的明细
-                        detailRepository.deleteByCombinationId(combination.getId());
-                        saveDetails(combination);
-                    }
-
-                    return 1;
-                } catch (Exception e) {
-                    status.setRollbackOnly();
-                    throw new AppException("更新用法配置组合失败", e);
-                }
-            });
+        // 插入操作：保存组合和明细
+        int result = combinationDao.insert(combinationPO);
+        if (result > 0) {
+            combination.setId(new UsageConfigCombinationId(combinationPO.getId()));
+            // 保存组合明细
+            saveDetails(combination);
         }
+
+        return combination;
+    }
+
+    @Override
+    public UsageConfigCombinationEntity update(UsageConfigCombinationEntity combination) {
+        if (combination == null) {
+            throw new IllegalArgumentException("用法配置组合实体不能为空");
+        }
+        UsageConfigCombinationPO combinationPO = UsageConfigCombinationConverter.toPO(combination);
+        transactionTemplate.execute(status -> {
+            try {
+                // 更新操作：更新组合信息和明细
+                int result = combinationDao.update(combinationPO);
+                if (result > 0 && combination.getConfigItemCount() > 0) {
+                    // 先删除旧明细，再保存新明细
+                    detailRepository.deleteByCombinationId(combination.getId());
+                    saveDetails(combination);
+                }
+
+                return 1;
+            } catch (Exception e) {
+                status.setRollbackOnly();
+                throw new AppException("更新用法配置组合失败", e);
+            }
+        });
 
         return combination;
     }

@@ -8,12 +8,15 @@
         <result column="series_name" property="seriesName"/>
         <result column="brand" property="brand"/>
         <result column="description" property="description"/>
+        <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
 
     <sql id="Base_Column_List">
-        id, series_code, series_name, brand, description, created_time, updated_time
+        id, series_code, series_name, brand, description, creator, current_editor, edit_status, created_time, updated_time
     </sql>
 
     <select id="selectById" parameterType="java.lang.Long" resultMap="dataMap">
@@ -50,10 +53,39 @@
         from car_series
     </select>
 
-    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.CarSeriesPO" useGeneratedKeys="true" keyProperty="id">
+    <select id="selectBySeriesBrand" resultType="cn.cug.sxy.infrastructure.dao.po.CarSeriesPO">
+        select
+        <include refid="Base_Column_List"/>
+        from car_series
+        where brand = #{brand}
+    </select>
+
+    <select id="selectByCondition" resultMap="dataMap">
+        select
+        <include refid="Base_Column_List"/>
+        from car_series
+        <where>
+            <if test="code != null and code != ''">
+                series_code = #{code}
+            </if>
+            <if test="brand != null and brand != ''">
+                and brand like #{brand}
+            </if>
+            <if test="seriesName != null and seriesName != ''">
+                and series_name like CONCAT('%', #{seriesName}, '%')
+            </if>
+            <if test="description != null and description != ''">
+                and description like CONCAT('%', #{description}, '%')
+            </if>
+        </where>
+    </select>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.CarSeriesPO" useGeneratedKeys="true"
+            keyProperty="id">
         insert into car_series (series_code, series_name, brand, description,
-                                created_time, updated_time)
-        values (#{seriesCode}, #{seriesName}, #{brand}, #{description}, now(), now())
+                                creator, current_editor, edit_status, created_time, updated_time)
+        values (#{seriesCode}, #{seriesName}, #{brand}, #{description}, #{creator}, #{currentEditor}, #{editStatus},
+                now(), now())
     </insert>
 
     <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.CarSeriesPO">
@@ -63,6 +95,22 @@
             description  = #{description},
             updated_time = now()
         where id = #{seriesId}
+    </update>
+
+    <update id="removeEditor">
+        UPDATE car_series
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL'
+        WHERE id = #{seriesId}
+          AND current_editor = #{editor}
+    </update>
+
+    <update id="updateCurrentEditor">
+        UPDATE car_series
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING'
+        WHERE id = #{seriesId}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
     </update>
 
     <delete id="deleteBySeriesId" parameterType="java.lang.String">

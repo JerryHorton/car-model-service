@@ -85,4 +85,22 @@ public interface IConfigCategoryRepository {
      */
     boolean deleteById(ConfigCategoryId categoryId);
 
+    /**
+     * 原子地占用编辑锁
+     *
+     * @param categoryId 配置类别ID
+     * @param editor     编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(ConfigCategoryId categoryId, String editor);
+
+    /**
+     * 清除编辑人
+     *
+     * @param categoryId 配置类别ID
+     * @param editor     编辑人
+     * @return 更新的记录数
+     */
+    int clearEditor(Long categoryId, String editor);
+
 }

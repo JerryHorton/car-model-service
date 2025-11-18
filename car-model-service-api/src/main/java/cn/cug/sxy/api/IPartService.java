@@ -44,13 +44,6 @@ public interface IPartService {
     ResponseEntity<byte[]> downloadTemplate();
 
     /**
-     * 获取备件工时关联模板信息
-     *
-     * @return 模板信息
-     */
-    Response<String> getTemplateInfo();
-
-    /**
      * 更新备件
      *
      * @param requestDTO 更新请求DTO

@@ -38,6 +38,10 @@ public class TemplateDetailVO implements Serializable {
      * 模板版本
      */
     private String version;
+     /**
+     * 模板描述
+     */
+    private String templateDesc;
     /**
      * 状态
      */

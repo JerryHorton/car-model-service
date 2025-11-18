@@ -3,20 +3,24 @@ package cn.cug.sxy.infrastructure.adapter.repository;
 import cn.cug.sxy.domain.structure.adapter.repository.ITemplateNodeRepository;
 import cn.cug.sxy.domain.structure.model.entity.StructureTemplateNodeEntity;
 import cn.cug.sxy.domain.structure.model.valobj.*;
-import cn.cug.sxy.infrastructure.converter.TemplateStructureNodeConverter;
+import cn.cug.sxy.infrastructure.dao.converter.TemplateStructureNodeConverter;
 import cn.cug.sxy.infrastructure.dao.ITemplateStructureNodeDao;
 import cn.cug.sxy.infrastructure.dao.po.TemplateStructureNodePO;
 import cn.cug.sxy.infrastructure.redis.IRedisService;
 import cn.cug.sxy.types.common.Constants;
 import cn.cug.sxy.types.enums.Status;
 import org.apache.commons.lang3.StringUtils;
+import org.redisson.api.RLock;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * @version 1.0
@@ -30,10 +34,15 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
 
     private final ITemplateStructureNodeDao templateStructureNodeDao;
     private final IRedisService redisService;
+    private final TransactionTemplate transactionTemplate;
 
-    public TemplateNodeRepository(ITemplateStructureNodeDao templateStructureNodeDao, IRedisService redisService) {
+    public TemplateNodeRepository(
+            ITemplateStructureNodeDao templateStructureNodeDao,
+            IRedisService redisService,
+            TransactionTemplate transactionTemplate) {
         this.templateStructureNodeDao = templateStructureNodeDao;
         this.redisService = redisService;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
@@ -249,7 +258,7 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
         }
         // 首先查询根节点，获取其路径
         Optional<StructureTemplateNodeEntity> rootNodeOpt = findById(rootNodeId);
-        if (!rootNodeOpt.isPresent()) {
+        if (rootNodeOpt.isEmpty()) {
             return Collections.emptyList();
         }
         StructureTemplateNodeEntity rootNode = rootNodeOpt.get();
@@ -310,7 +319,7 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
         }
         // 先查询节点
         Optional<StructureTemplateNodeEntity> nodeOpt = findById(nodeId);
-        if (!nodeOpt.isPresent()) {
+        if (nodeOpt.isEmpty()) {
             return 0;
         }
         StructureTemplateNodeEntity node = nodeOpt.get();
@@ -328,7 +337,7 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
         }
         // 先查询根节点，获取其路径
         Optional<StructureTemplateNodeEntity> rootNodeOpt = findById(rootNodeId);
-        if (!rootNodeOpt.isPresent()) {
+        if (rootNodeOpt.isEmpty()) {
             return 0;
         }
         StructureTemplateNodeEntity rootNode = rootNodeOpt.get();
@@ -385,15 +394,6 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
         return templateStructureNodeDao.countByParentId(nodeId.getId()) > 0;
     }
 
-    @Override
-    public int countByTemplateId(TemplateId templateId) {
-        if (templateId == null) {
-            return 0;
-        }
-
-        return templateStructureNodeDao.countByTemplateId(templateId.getId());
-    }
-
     /**
      * 清除节点相关的所有缓存
      */
@@ -424,7 +424,7 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
         }
         // 查询节点
         Optional<StructureTemplateNodeEntity> nodeOpt = findById(nodeId);
-        if (!nodeOpt.isPresent()) {
+        if (nodeOpt.isEmpty()) {
             return;
         }
         StructureTemplateNodeEntity node = nodeOpt.get();
@@ -470,6 +470,114 @@ public class TemplateNodeRepository extends AbstractRepository implements ITempl
 
     private String getNodesByParentIdCacheKey(Long parentId) {
         return Constants.RedisKey.TEMPLATE_STRUCTURE_NODES_BY_PARENT_ID_KEY + parentId;
+    }
+
+    @Override
+    public boolean occupyAtomic(TemplateNodeId nodeId, String editor) {
+        if (nodeId == null || editor == null) {
+            return false;
+        }
+        StructureTemplateNodeEntity node = findById(nodeId).orElse(null);
+        if (node == null) {
+            return false;
+        }
+        String lockKey = Constants.RedisKey.EDIT_TEMPLATE_STRUCTURE_NODE_LOCK_KEY + nodeId.getId();
+        RLock lock = redisService.getLock(lockKey);
+        try {
+            // 尝试获取锁，超时时间为3秒
+            boolean isLocked = lock.tryLock(3, 3, TimeUnit.SECONDS);
+            if (isLocked) {
+                if (node.getCurrentEditor() != null && !editor.equals(node.getCurrentEditor())) {
+                    return false;
+                }
+                // 未被占用或已被当前编辑人占用
+                return editor.equals(node.getCurrentEditor()) || updateCurrentEditor(node, editor) != 0;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (lock.isLocked() && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean existsCurrentTypeNode(Long originId, NodeType nodeType) {
+        return templateStructureNodeDao.existsByOriginIdAndNodeType(originId, nodeType.getCode());
+    }
+
+    @Override
+    public int removeEditor(TemplateNodeId nodeId, String editor) {
+        Optional<StructureTemplateNodeEntity> nodeOpt = findById(nodeId);
+        if (nodeOpt.isEmpty()) {
+            return 0;
+        }
+        StructureTemplateNodeEntity node = nodeOpt.get();
+        if (node.getParentId() != null) {
+            return removeEditorByParentId(node.getParentId(), editor);
+        } else {
+            return removeEditorByParentId(node.getId(), editor);
+        }
+    }
+
+    private int updateCurrentEditor(StructureTemplateNodeEntity node, String editor) {
+        if (node == null || editor == null) {
+            return 0;
+        }
+        if (node.getParentId() != null) {
+            return updateCurrentEditorByParentId(node.getParentId(), editor);
+        } else {
+            return updateCurrentEditorByParentId(node.getId(), editor);
+        }
+    }
+
+    private int updateCurrentEditorByParentId(TemplateNodeId parentId, String editor) {
+        AtomicInteger updated = new AtomicInteger();
+        transactionTemplate.execute(status -> {
+            try {
+                List<StructureTemplateNodeEntity> subTemplateNodes = findByParentId(parentId);
+                for (StructureTemplateNodeEntity subTemplateNode : subTemplateNodes) {
+                    updated.addAndGet(templateStructureNodeDao.updateCurrentEditor(subTemplateNode.getId().getId(), editor));
+                }
+                updated.addAndGet(templateStructureNodeDao.updateCurrentEditor(parentId.getId(), editor));
+                if (updated.get() != subTemplateNodes.size() + 1) {
+                    status.setRollbackOnly();
+                    updated.set(0);
+                }
+                return 1;
+            } catch (Exception e) {
+                status.setRollbackOnly();
+                throw new RuntimeException("更新模板节点及其子节点的编辑锁失败", e);
+            }
+        });
+
+        return updated.get();
+    }
+
+    private int removeEditorByParentId(TemplateNodeId parentId, String editor) {
+        AtomicInteger removed = new AtomicInteger();
+        transactionTemplate.execute(status -> {
+            try {
+                List<StructureTemplateNodeEntity> subTemplateNodes = findByParentId(parentId);
+                for (StructureTemplateNodeEntity subTemplateNode : subTemplateNodes) {
+                    removed.addAndGet(templateStructureNodeDao.removeEditor(subTemplateNode.getId().getId(), editor));
+                }
+                removed.addAndGet(templateStructureNodeDao.removeEditor(parentId.getId(), editor));
+                if (removed.get() != subTemplateNodes.size() + 1) {
+                    status.setRollbackOnly();
+                    removed.set(0);
+                }
+                return 1;
+            } catch (Exception e) {
+                status.setRollbackOnly();
+                throw new RuntimeException("释放模板节点及其子节点的编辑锁失败", e);
+            }
+        });
+
+        return removed.get();
     }
 
 }

@@ -184,11 +184,30 @@ public interface ITemplateNodeRepository {
     boolean hasChildren(TemplateNodeId nodeId);
 
     /**
-     * 获取模板的节点总数
+     * 清除节点的编辑人
      *
-     * @param templateId 模板ID
-     * @return 节点总数
+     * @param nodeId 节点ID
+     * @param editor 编辑人
+     * @return 更新的记录数
      */
-    int countByTemplateId(TemplateId templateId);
+    int removeEditor(TemplateNodeId nodeId, String editor);
+
+    /**
+     * 原子性地占用节点编辑锁
+     *
+     * @param nodeId 节点ID
+     * @param editor 编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(TemplateNodeId nodeId, String editor);
+
+    /**
+     * 检查是否已存在当前类型节点（大类或分组）
+     *
+     * @param originId 原始ID（系统大类或分组）
+     * @param nodeType 节点类型
+     * @return 是否存在
+     */
+    boolean existsCurrentTypeNode(Long originId, NodeType nodeType);
 
 }

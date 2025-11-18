@@ -27,12 +27,9 @@ public class TemplateMoveNodeRequestDTO implements Serializable {
     @NotNull(message = "节点ID不能为空")
     private Long nodeId;
     /**
-     * 新父节点ID，如为null则表示移动为根节点
-     */
-    private Long newParentId;
-    /**
      * 排序序号
      */
+    @NotNull(message = "排序序号不能为空")
     private Integer sortOrder;
 
 }

@@ -2,11 +2,10 @@ package cn.cug.sxy.domain.system.model.entity;
 
 import cn.cug.sxy.domain.system.model.valobj.CategoryCode;
 import cn.cug.sxy.domain.system.model.valobj.CategoryId;
-import cn.cug.sxy.domain.system.model.valobj.CategoryStatus;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import cn.cug.sxy.types.common.BaseEntity;
+import cn.cug.sxy.types.enums.Status;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
@@ -17,11 +16,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class SystemCategoryEntity {
+public class SystemCategoryEntity extends BaseEntity {
 
     /**
      * 系统大类ID
@@ -43,22 +43,6 @@ public class SystemCategoryEntity {
      * 排序顺序，用于界面展示排序
      */
     private Integer sortOrder;
-    /**
-     * 状态：启用、禁用、删除
-     */
-    private CategoryStatus status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
     public static SystemCategoryEntity create(CategoryCode categoryCode, String categoryName,
                                               String categoryNameEn, Integer sortOrder, String creator) {
@@ -67,41 +51,38 @@ public class SystemCategoryEntity {
                 .categoryName(categoryName)
                 .categoryNameEn(categoryNameEn)
                 .sortOrder(sortOrder != null ? sortOrder : 0)
-                .status(CategoryStatus.ENABLED)
+                .status(Status.ENABLED)
                 .creator(creator)
                 .createdTime(LocalDateTime.now())
                 .updatedTime(LocalDateTime.now())
                 .build();
     }
 
-    public void update(CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder) {
+    public SystemCategoryEntity update(CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder, Status status) {
         this.categoryCode = categoryCode;
         this.categoryName = categoryName;
         this.categoryNameEn = categoryNameEn;
+        this.setStatus(status);
         if (sortOrder != null) {
             this.sortOrder = sortOrder;
         }
-        this.updatedTime = LocalDateTime.now();
+        return this;
     }
 
-    public void updateCategoryCode(CategoryCode categoryCode) {
-        this.categoryCode = categoryCode;
-        this.updatedTime = LocalDateTime.now();
-    }
-
-    public void updateStatus(CategoryStatus status) {
-        this.status = status;
-        this.updatedTime = LocalDateTime.now();
+    public void updateStatus(Status status) {
+        this.setStatus(status);
     }
 
     public void disable() {
-        this.status = CategoryStatus.DISABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.DISABLED);
     }
 
     public void enable() {
-        this.status = CategoryStatus.ENABLED;
-        this.updatedTime = LocalDateTime.now();
+        this.setStatus(Status.ENABLED);
+    }
+
+    public void delete() {
+        this.setStatus(Status.DELETED);
     }
 
 }

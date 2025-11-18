@@ -42,9 +42,17 @@ public class TemplateNodeTreeVO implements Serializable {
      */
     private String nodeType;
     /**
+     * 原始节点ID
+     */
+    private Long originId;
+    /**
      * 排序序号
      */
     private Integer sortOrder;
+    /**
+     * 节点状态
+     */
+    private String status;
     /**
      * 父节点ID
      */

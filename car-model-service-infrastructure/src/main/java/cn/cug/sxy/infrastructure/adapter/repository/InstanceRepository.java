@@ -8,7 +8,7 @@ import cn.cug.sxy.domain.structure.model.valobj.InstanceCode;
 import cn.cug.sxy.domain.structure.model.valobj.InstanceId;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.domain.structure.model.valobj.StructureInstancePageVO;
-import cn.cug.sxy.infrastructure.converter.InstanceStructureConverter;
+import cn.cug.sxy.infrastructure.dao.converter.InstanceStructureConverter;
 import cn.cug.sxy.infrastructure.dao.IInstanceStructureDao;
 import cn.cug.sxy.infrastructure.dao.po.InstanceStructurePO;
 import cn.cug.sxy.infrastructure.redis.IRedisService;

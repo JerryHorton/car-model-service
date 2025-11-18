@@ -5,7 +5,7 @@ import cn.cug.sxy.domain.part.model.entity.UsageBindPartExcelData;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.usage.model.entity.UsagePartEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
-import cn.cug.sxy.infrastructure.converter.UsagePartConverter;
+import cn.cug.sxy.infrastructure.dao.converter.UsagePartConverter;
 import cn.cug.sxy.infrastructure.dao.IPartDao;
 import cn.cug.sxy.infrastructure.dao.IUsagePartDao;
 import cn.cug.sxy.infrastructure.dao.po.PartPO;
@@ -13,7 +13,7 @@ import cn.cug.sxy.infrastructure.dao.po.UsagePartPO;
 import cn.cug.sxy.infrastructure.local.excel.ExcelUtils;
 import cn.cug.sxy.infrastructure.local.excel.UsageBindPartExcelRowParser;
 import cn.cug.sxy.infrastructure.local.excel.UsagePartDataValidator;
-import cn.cug.sxy.infrastructure.minio.IFileStorageService;
+import cn.cug.sxy.infrastructure.minio.IMinIOService;
 import cn.cug.sxy.types.enums.ResponseCode;
 import cn.cug.sxy.types.enums.TemplateFileType;
 import cn.cug.sxy.types.exception.AppException;
@@ -38,15 +38,15 @@ public class UsagePartRepository implements IUsagePartRepository {
 
     private final IUsagePartDao usagePartDao;
     private final IPartDao partDao;
-    private final IFileStorageService fileStorageService;
+    private final IMinIOService minioService;
 
     public UsagePartRepository(
             IUsagePartDao usagePartDao,
             IPartDao partDao,
-            IFileStorageService fileStorageService) {
+            IMinIOService minioService) {
         this.usagePartDao = usagePartDao;
         this.partDao = partDao;
-        this.fileStorageService = fileStorageService;
+        this.minioService = minioService;
     }
 
     @Override
@@ -156,8 +156,12 @@ public class UsagePartRepository implements IUsagePartRepository {
     }
 
     @Override
-    public List<UsageBindPartExcelData> readUsagePartExcel(MultipartFile file) throws IOException {
-        return ExcelUtils.readExcel(file, new UsageBindPartExcelRowParser());
+    public List<UsageBindPartExcelData> readUsagePartExcel(MultipartFile file) {
+        try {
+            return ExcelUtils.readExcel(file, new UsageBindPartExcelRowParser());
+        } catch (IOException e) {
+            throw new AppException(ResponseCode.EXCEL_READ_ERROR, e);
+        }
     }
 
     @Override
@@ -166,28 +170,25 @@ public class UsagePartRepository implements IUsagePartRepository {
     }
 
     @Override
-    public String uploadTemplate(MultipartFile file) {
-        return fileStorageService.uploadTemplate(file, TemplateFileType.USAGE_PART.getType());
-    }
-
-    @Override
-    public String getTemplateInfo() {
-        return fileStorageService.getTemplateFileInfo(TemplateFileType.USAGE_PART.getType());
+    public void uploadTemplate(MultipartFile file) {
+        String objectName = TemplateFileType.USAGE_PART.generateTemplatePath();
+        minioService.uploadFile(file, objectName);
     }
 
     @Override
     public boolean isTemplateExists() {
-        return fileStorageService.isTemplateExists(TemplateFileType.USAGE_PART.getType());
+        return minioService.isExists(TemplateFileType.USAGE_PART.getType());
     }
 
     @Override
-    public byte[] getUsagePartTemplate() throws IOException {
-        boolean exists = fileStorageService.isTemplateExists(TemplateFileType.USAGE_PART.getType());
+    public byte[] getUsagePartTemplate() {
+        boolean exists = minioService.isExists(TemplateFileType.USAGE_PART.generateTemplatePath());
         if (!exists) {
             throw new AppException(ResponseCode.TEMPLATE_NOT_FOUND);
         }
         try {
-            return fileStorageService.getTemplateFile(TemplateFileType.USAGE_PART.getType());
+            String objectName = TemplateFileType.USAGE_PART.generateTemplatePath();
+            return minioService.downloadFile(objectName);
         } catch (IOException e) {
             throw new AppException(ResponseCode.TEMPLATE_READ_ERROR, e);
         }

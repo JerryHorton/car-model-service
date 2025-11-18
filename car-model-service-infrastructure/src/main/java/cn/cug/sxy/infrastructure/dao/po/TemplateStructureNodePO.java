@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,8 +13,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class TemplateStructureNodePO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class TemplateStructureNodePO extends BasePO {
 
     /**
      * 节点ID
@@ -43,13 +49,9 @@ public class TemplateStructureNodePO {
      */
     private String nodeCode;
     /**
-     * 系统大类ID，仅当节点类型为CATEGORY时有值
+     * 原始ID，指向系统大类或系统分组
      */
-    private Long categoryId;
-    /**
-     * 系统组ID，仅当节点类型为GROUP时有值
-     */
-    private Long groupId;
+    private Long originId;
     /**
      * 排序序号
      */
@@ -62,21 +64,5 @@ public class TemplateStructureNodePO {
      * 节点路径，格式：rootId-parentId-...
      */
     private String nodePath;
-    /**
-     * 状态 禁用、启用、删除
-     */
-    private String status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

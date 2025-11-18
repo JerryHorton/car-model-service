@@ -2,6 +2,7 @@ package cn.cug.sxy.infrastructure.dao;
 
 import cn.cug.sxy.infrastructure.dao.po.SystemCategoryPO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -93,5 +94,23 @@ public interface ISystemCategoryDao {
      * @return 影响行数
      */
     int logicalDeleteById(Long id);
+
+    /**
+     * 清除当前编辑人
+     *
+     * @param categoryId 大类ID
+     * @param editor     编辑人
+     * @return 更新影响行数
+     */
+    int removeEditor(@Param("categoryId") Long categoryId, @Param("editor") String editor);
+
+    /**
+     * 更新当前编辑人
+     *
+     * @param categoryId 大类ID
+     * @param editor     编辑人
+     * @return 更新影响行数
+     */
+    int updateCurrentEditor(@Param("categoryId") Long categoryId, @Param("editor") String editor);
 
 }

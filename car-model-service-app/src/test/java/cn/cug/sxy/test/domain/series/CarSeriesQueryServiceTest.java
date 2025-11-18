@@ -29,11 +29,4 @@ public class CarSeriesQueryServiceTest {
         log.info("carSeriesEntityList:{}", carSeriesEntityList);
     }
 
-    @Test
-    public void test_getBySeriesNameLike() {
-        String seriesName = "测试系列";
-        List<CarSeriesEntity> carSeriesEntityList = carSeriesQueryService.getBySeriesNameLike(seriesName);
-        log.info("carSeriesEntityList:{}", carSeriesEntityList);
-    }
-
 }

@@ -1,5 +1,7 @@
 package cn.cug.sxy.domain.usage.service;
 
+import cn.cug.sxy.domain.draft.service.IEditDraftService;
+import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
 import cn.cug.sxy.domain.usage.adapter.repository.IConfigCategoryRepository;
 import cn.cug.sxy.domain.usage.adapter.repository.IConfigItemRepository;
 import cn.cug.sxy.domain.usage.adapter.repository.IUsageConfigCombinationDetailRepository;
@@ -8,9 +10,15 @@ import cn.cug.sxy.domain.usage.model.entity.ConfigItemEntity;
 import cn.cug.sxy.domain.usage.model.entity.UsageConfigCombinationDetailEntity;
 import cn.cug.sxy.domain.usage.model.valobj.ConfigCategoryId;
 import cn.cug.sxy.domain.usage.model.valobj.ConfigItemId;
+import cn.cug.sxy.types.enums.BizType;
+import cn.cug.sxy.types.enums.EditType;
+import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.types.exception.AppException;
-import org.apache.commons.lang3.StringUtils;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -22,26 +30,30 @@ import java.util.stream.Collectors;
  * @Author jerryhotton
  */
 
+@Slf4j
 @Service
 public class ConfigManagementService implements IConfigManagementService {
 
     private final IConfigCategoryRepository configCategoryRepository;
     private final IConfigItemRepository configItemRepository;
     private final IUsageConfigCombinationDetailRepository detailRepository;
-    private final String DEFAULT_CREATOR = "default";
+    private final IEditDraftService editDraftService;
+    private final ObjectMapper objectMapper;
 
     public ConfigManagementService(IConfigCategoryRepository configCategoryRepository,
                                    IConfigItemRepository configItemRepository,
-                                   IUsageConfigCombinationDetailRepository detailRepository) {
+                                   IUsageConfigCombinationDetailRepository detailRepository,
+                                   IEditDraftService editDraftService,
+                                   ObjectMapper objectMapper) {
         this.configCategoryRepository = configCategoryRepository;
         this.configItemRepository = configItemRepository;
         this.detailRepository = detailRepository;
+        this.editDraftService = editDraftService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
     public ConfigCategoryEntity createCategory(String categoryCode, String categoryName, Integer sortOrder, String creator) {
-        // 参数验证
-        validateCategoryParams(categoryCode, categoryName, creator);
         // 检查编码唯一性
         if (configCategoryRepository.existsByCode(categoryCode)) {
             throw new AppException("配置类别编码已存在: " + categoryCode);
@@ -54,12 +66,8 @@ public class ConfigManagementService implements IConfigManagementService {
 
     @Override
     public ConfigCategoryEntity updateCategory(ConfigCategoryId categoryId, String categoryCode, String categoryName, Integer sortOrder) {
-        if (categoryId == null) {
-            throw new IllegalArgumentException("配置类别ID不能为空");
-        }
-        validateCategoryParams(categoryCode, categoryName, DEFAULT_CREATOR);
         Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
-        if (!categoryOpt.isPresent()) {
+        if (categoryOpt.isEmpty()) {
             throw new AppException("配置类别不存在，ID: " + categoryId.getId());
         }
         ConfigCategoryEntity category = categoryOpt.get();
@@ -93,19 +101,13 @@ public class ConfigManagementService implements IConfigManagementService {
 
     @Override
     public ConfigItemEntity createConfigItem(ConfigCategoryId categoryId, String itemCode, String itemName, String itemValue, String creator) {
-        // 参数验证
-        validateConfigItemParams(categoryId, itemCode, itemName, itemValue, creator);
-        // 验证编码格式
-        if (!ConfigItemEntity.isValidItemCode(itemCode)) {
-            throw new IllegalArgumentException("配置项编码格式无效，应为大写字母、数字和下划线组成");
-        }
         // 检查编码唯一性
         if (configItemRepository.existsByCode(itemCode)) {
             throw new RuntimeException("配置项编码已存在: " + itemCode);
         }
         // 验证配置类别存在性
         Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
-        if (!categoryOpt.isPresent()) {
+        if (categoryOpt.isEmpty()) {
             throw new AppException("配置类别不存在，ID: " + categoryId.getId());
         }
         ConfigCategoryEntity category = categoryOpt.get();
@@ -130,7 +132,7 @@ public class ConfigManagementService implements IConfigManagementService {
             throw new IllegalArgumentException("配置值不能为空");
         }
         Optional<ConfigItemEntity> itemOpt = configItemRepository.findById(itemId);
-        if (!itemOpt.isPresent()) {
+        if (itemOpt.isEmpty()) {
             throw new RuntimeException("配置项不存在，ID: " + itemId.getId());
         }
         ConfigItemEntity item = itemOpt.get();
@@ -152,44 +154,6 @@ public class ConfigManagementService implements IConfigManagementService {
 
         // 没有引用才删除配置项
         return configItemRepository.deleteById(itemId);
-    }
-
-    @Override
-    public ConfigCategoryEntity updateCategoryStatus(ConfigCategoryId categoryId, boolean enabled) {
-        if (categoryId == null) {
-            throw new IllegalArgumentException("配置类别ID不能为空");
-        }
-        Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
-        if (categoryOpt.isEmpty()) {
-            throw new AppException("配置类别不存在，ID: " + categoryId.getId());
-        }
-        ConfigCategoryEntity category = categoryOpt.get();
-        if (enabled) {
-            category.enable();
-        } else {
-            category.disable();
-        }
-
-        return configCategoryRepository.save(category);
-    }
-
-    @Override
-    public ConfigItemEntity updateConfigItemStatus(ConfigItemId itemId, boolean enabled) {
-        if (itemId == null) {
-            throw new IllegalArgumentException("配置项ID不能为空");
-        }
-        Optional<ConfigItemEntity> itemOpt = configItemRepository.findById(itemId);
-        if (itemOpt.isEmpty()) {
-            throw new AppException("配置项不存在，ID: " + itemId.getId());
-        }
-        ConfigItemEntity item = itemOpt.get();
-        if (enabled) {
-            item.enable();
-        } else {
-            item.disable();
-        }
-
-        return configItemRepository.save(item);
     }
 
     @Override
@@ -257,7 +221,7 @@ public class ConfigManagementService implements IConfigManagementService {
         List<ConfigCategoryEntity> allCategories = configCategoryRepository.findAllEnabled()
                 .stream()
                 .sorted(Comparator.comparing(ConfigCategoryEntity::getSortOrder))
-                .collect(Collectors.toList());
+                .toList();
         // 2. 智能调整排序序号范围
         Integer adjustedSortOrder = newSortOrder;
         if (newSortOrder < 1) {
@@ -299,45 +263,272 @@ public class ConfigManagementService implements IConfigManagementService {
         return adjustedSortOrder;
     }
 
-    /**
-     * 验证配置类别参数
-     */
-    private void validateCategoryParams(String categoryCode, String categoryName, String creator) {
-        if (StringUtils.isBlank(categoryCode)) {
-            throw new IllegalArgumentException("配置类别编码不能为空");
+    @Override
+    public ConfigCategoryEntity createCategoryDraft(String categoryCode, String categoryName, Integer sortOrder, String creator, Long sessionId, String scopeId) {
+        // 检查编码唯一性
+        if (configCategoryRepository.existsByCode(categoryCode)) {
+            throw new AppException("配置类别编码已存在: " + categoryCode);
         }
-        if (categoryName == null || categoryName.trim().isEmpty()) {
-            throw new IllegalArgumentException("配置类别名称不能为空");
+        // 创建实体
+        ConfigCategoryEntity category = ConfigCategoryEntity.create(categoryCode, categoryName, sortOrder, creator);
+        // 保存草稿
+        try {
+            String newContent = objectMapper.writeValueAsString(category);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_CATEGORY.name(),
+                    CurrentUserContext.username(),
+                    EditType.CREATE.name(),
+                    null,  // 新建时targetId为null
+                    null,  // 新建时没有原始内容
+                    newContent,
+                    Status.ENABLED.name(),
+                    "创建配置类别"
+            );
+            log.info("创建配置类别草稿成功 categoryCode={}", categoryCode);
+        } catch (JsonProcessingException e) {
+            log.error("创建配置类别草稿失败 categoryCode={}", categoryCode, e);
+            throw new AppException("创建配置类别草稿失败");
         }
-        if (creator == null || creator.trim().isEmpty()) {
-            throw new IllegalArgumentException("创建人不能为空");
-        }
-        // 验证编码格式
-        if (!ConfigCategoryEntity.isValidCategoryCode(categoryCode)) {
-            throw new IllegalArgumentException("配置类别编码格式无效，应为大写字母、下划线组成");
-        }
+
+        return category;
     }
 
-    /**
-     * 验证配置项参数
-     */
-    private void validateConfigItemParams(ConfigCategoryId categoryId, String itemCode,
-                                          String itemName, String itemValue, String creator) {
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ConfigCategoryEntity updateCategoryWithDraft(ConfigCategoryId categoryId, String categoryCode, String categoryName, Integer sortOrder, Long sessionId, String scopeId) {
+        // 获取原始实体
+        Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
+        if (categoryOpt.isEmpty()) {
+            throw new AppException("配置类别不存在，ID: " + categoryId.getId());
+        }
+        ConfigCategoryEntity originalCategory = categoryOpt.get();
+        // 检查编码唯一性
+        if (!originalCategory.getCategoryCode().equals(categoryCode) && configCategoryRepository.existsByCode(categoryCode)) {
+            throw new AppException("配置类别编码已存在: " + categoryCode);
+        }
+        // 创建更新后的实体
+        ConfigCategoryEntity updatedCategory = ConfigCategoryEntity.builder()
+                .id(categoryId)
+                .categoryCode(categoryCode)
+                .categoryName(categoryName)
+                .sortOrder(sortOrder)
+                .status(originalCategory.getStatus())
+                .creator(originalCategory.getCreator())
+                .createdTime(originalCategory.getCreatedTime())
+                .updatedTime(originalCategory.getUpdatedTime())
+                .build();
+        // 保存草稿
+        try {
+            String originContent = objectMapper.writeValueAsString(originalCategory);
+            String newContent = objectMapper.writeValueAsString(updatedCategory);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_CATEGORY.name(),
+                    CurrentUserContext.username(),
+                    EditType.UPDATE.name(),
+                    categoryId.getId(),
+                    originContent,
+                    newContent,
+                    Status.ENABLED.name(),
+                    "更新配置类别"
+            );
+            log.info("更新配置类别草稿成功 categoryId={}", categoryId.getId());
+        } catch (JsonProcessingException e) {
+            log.error("更新配置类别草稿失败 categoryId={}", categoryId.getId(), e);
+            throw new AppException("更新配置类别草稿失败");
+        }
+
+        return updatedCategory;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean deleteCategoryWithDraft(ConfigCategoryId categoryId, Long sessionId, String scopeId) {
         if (categoryId == null) {
             throw new IllegalArgumentException("配置类别ID不能为空");
         }
-        if (itemCode == null || itemCode.trim().isEmpty()) {
-            throw new IllegalArgumentException("配置项编码不能为空");
+        // 获取实体
+        Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
+        if (categoryOpt.isEmpty()) {
+            throw new AppException("配置类别不存在，ID: " + categoryId.getId());
         }
-        if (itemName == null || itemName.trim().isEmpty()) {
-            throw new IllegalArgumentException("配置项名称不能为空");
+        ConfigCategoryEntity category = categoryOpt.get();
+        // 保存删除草稿
+        try {
+            String originContent = objectMapper.writeValueAsString(category);
+            category.delete();
+            String newContent = objectMapper.writeValueAsString(category);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_CATEGORY.name(),
+                    CurrentUserContext.username(),
+                    EditType.DELETE.name(),
+                    categoryId.getId(),
+                    originContent,
+                    newContent,
+                    Status.ENABLED.name(),
+                    "删除配置类别"
+            );
+            log.info("删除配置类别草稿成功 categoryId={}", categoryId.getId());
+
+            return true;
+        } catch (JsonProcessingException e) {
+            log.error("删除配置类别草稿失败 categoryId={}", categoryId.getId(), e);
+            throw new AppException("删除配置类别草稿失败");
         }
-        if (itemValue == null || itemValue.trim().isEmpty()) {
-            throw new IllegalArgumentException("配置值不能为空");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ConfigItemEntity createConfigItemDraft(ConfigCategoryId categoryId, String itemCode, String itemName, String itemValue, String creator, Long sessionId, String scopeId) {
+        // 检查编码唯一性
+        if (configItemRepository.existsByCode(itemCode)) {
+            throw new RuntimeException("配置项编码已存在: " + itemCode);
         }
-        if (creator == null || creator.trim().isEmpty()) {
-            throw new IllegalArgumentException("创建人不能为空");
+        // 验证配置类别存在性
+        Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
+        if (categoryOpt.isEmpty()) {
+            throw new AppException("配置类别不存在，ID: " + categoryId.getId());
         }
+        ConfigCategoryEntity category = categoryOpt.get();
+        if (!category.isEnabled()) {
+            throw new AppException("配置类别已禁用，无法创建配置项");
+        }
+        // 创建实体
+        ConfigItemEntity item = ConfigItemEntity.create(categoryId, itemCode, itemName, itemValue, creator);
+        // 保存草稿
+        try {
+            String newContent = objectMapper.writeValueAsString(item);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_ITEM.name(),
+                    CurrentUserContext.username(),
+                    EditType.CREATE.name(),
+                    null,  // 新建时targetId为null
+                    null,  // 新建时没有原始内容
+                    newContent,
+                    Status.ENABLED.name(),
+                    "创建配置项"
+            );
+            log.info("创建配置项草稿成功 itemCode={}", itemCode);
+        } catch (JsonProcessingException e) {
+            log.error("创建配置项草稿失败 itemCode={}", itemCode, e);
+            throw new AppException("创建配置项草稿失败");
+        }
+
+        return item;
+    }
+
+    @Override
+    public ConfigItemEntity updateConfigItemWithDraft(ConfigItemId itemId, String itemCode, String itemName, String itemValue, Long sessionId, String scopeId) {
+        // 检查编码唯一性
+        Optional<ConfigItemEntity> configItemOpt = configItemRepository.findByCode(itemCode);
+        ConfigItemEntity item = configItemOpt.orElse(null);
+        if (item != null && !item.getId().getId().equals(itemId.getId())) {
+            throw new RuntimeException("配置项编码已存在: " + itemCode);
+        }
+        // 获取原始实体
+        Optional<ConfigItemEntity> itemOpt = configItemRepository.findById(itemId);
+        if (itemOpt.isEmpty()) {
+            throw new RuntimeException("配置项不存在，ID: " + itemId.getId());
+        }
+        ConfigItemEntity originalItem = itemOpt.get();
+        // 创建更新后的实体
+        ConfigItemEntity updatedItem = ConfigItemEntity.builder()
+                .id(itemId)
+                .categoryId(originalItem.getCategoryId())
+                .itemCode(itemCode)
+                .itemName(itemName)
+                .itemValue(itemValue)
+                .status(originalItem.getStatus())
+                .creator(originalItem.getCreator())
+                .createdTime(originalItem.getCreatedTime())
+                .build();
+        // 保存草稿
+        try {
+            String originContent = objectMapper.writeValueAsString(originalItem);
+            String newContent = objectMapper.writeValueAsString(updatedItem);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_ITEM.name(),
+                    CurrentUserContext.username(),
+                    EditType.UPDATE.name(),
+                    itemId.getId(),
+                    originContent,
+                    newContent,
+                    Status.ENABLED.name(),
+                    "更新配置项"
+            );
+            log.info("更新配置项草稿成功 itemId={}", itemId.getId());
+        } catch (JsonProcessingException e) {
+            log.error("更新配置项草稿失败 itemId={}", itemId.getId(), e);
+            throw new AppException("更新配置项草稿失败");
+        }
+
+        return updatedItem;
+    }
+
+    @Override
+    public boolean deleteConfigItemWithDraft(ConfigItemId itemId, Long sessionId, String scopeId) {
+        if (itemId == null) {
+            throw new IllegalArgumentException("配置项ID不能为空");
+        }
+        // 获取实体
+        Optional<ConfigItemEntity> itemOpt = configItemRepository.findById(itemId);
+        if (itemOpt.isEmpty()) {
+            throw new RuntimeException("配置项不存在，ID: " + itemId.getId());
+        }
+        ConfigItemEntity item = itemOpt.get();
+        // 保存删除草稿
+        try {
+            String originContent = objectMapper.writeValueAsString(item);
+            item.delete();
+            String newContent = objectMapper.writeValueAsString(item);
+            editDraftService.appendDraft(
+                    sessionId,
+                    scopeId,
+                    BizType.CONFIG_ITEM.name(),
+                    CurrentUserContext.username(),
+                    EditType.DELETE.name(),
+                    itemId.getId(),
+                    originContent,
+                    newContent,
+                    Status.ENABLED.name(),
+                    "删除配置项"
+            );
+            log.info("删除配置项草稿成功 itemId={}", itemId.getId());
+
+            return true;
+        } catch (JsonProcessingException e) {
+            log.error("删除配置项草稿失败 itemId={}", itemId.getId(), e);
+            throw new AppException("删除配置项草稿失败");
+        }
+    }
+
+    @Override
+    public boolean occupyAtomicCategory(ConfigCategoryId categoryId, String editor) {
+        return configCategoryRepository.occupyAtomic(categoryId, editor);
+    }
+
+    @Override
+    public int clearCategoryEditor(Long categoryId, String editor) {
+        return configCategoryRepository.clearEditor(categoryId, editor);
+    }
+
+    @Override
+    public boolean occupyAtomicItem(ConfigItemId itemId, String editor) {
+        return configItemRepository.occupyAtomic(itemId, editor);
+    }
+
+    @Override
+    public int clearItemEditor(Long itemId, String editor) {
+        return configItemRepository.clearEditor(itemId, editor);
     }
 
 }

@@ -4,8 +4,9 @@ import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourEntity;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourCode;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
-import cn.cug.sxy.domain.workhour.model.valobj.WorkHourStatus;
+import cn.cug.sxy.domain.workhour.model.valobj.WorkHourPage;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourType;
+import cn.cug.sxy.types.enums.Status;
 
 import java.util.List;
 
@@ -43,11 +44,16 @@ public interface IWorkHourQueryService {
     List<WorkHourEntity> getByParentId(WorkHourId parentId);
 
     /**
-     * 查询所有主工时
+     * 查询所有主工时（分页）
      *
+     * @param usageId     用法 ID
+     * @param codeKeyword 工时代码（前缀/模糊匹配）
+     * @param status      状态（可选）：ENABLED/DISABLED
+     * @param pageNo      页码
+     * @param pageSize    每页大小
      * @return 主工时列表
      */
-    List<WorkHourEntity> getAllMainWorkHours();
+    WorkHourPage getMainWorkHours(Long usageId, String codeKeyword, Status status, int pageNo, int pageSize);
 
     /**
      * 根据状态查询工时列表
@@ -55,7 +61,7 @@ public interface IWorkHourQueryService {
      * @param status 状态
      * @return 工时列表
      */
-    List<WorkHourEntity> getByStatus(WorkHourStatus status);
+    List<WorkHourEntity> getByStatus(Status status);
 
     /**
      * 根据类型查询工时列表
@@ -95,5 +101,6 @@ public interface IWorkHourQueryService {
      * @return 模板数据
      */
     byte[] getWorkHourTemplate();
+
 
 }

@@ -17,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -104,7 +103,7 @@ public class PartUsageManageService implements IPartUsageManageService {
     }
 
     @Override
-    public List<UsageBindPartResultEntity> batchUpload(UsageId usageId, MultipartFile file) throws IOException {
+    public List<UsageBindPartResultEntity> batchUpload(UsageId usageId, MultipartFile file) {
         // 验证用法是否存在
         UsageEntity usageEntity = usageRepository.findById(usageId)
                 .orElseThrow(() -> new AppException(ResponseCode.USAGE_NOT_FOUND));
@@ -170,13 +169,8 @@ public class PartUsageManageService implements IPartUsageManageService {
     }
 
     @Override
-    public String uploadTemplate(MultipartFile file) {
-        return usagePartRepository.uploadTemplate(file);
-    }
-
-    @Override
-    public String getTemplateInfo() {
-        return usagePartRepository.getTemplateInfo();
+    public void uploadTemplate(MultipartFile file) {
+        usagePartRepository.uploadTemplate(file);
     }
 
     @Override
@@ -185,7 +179,7 @@ public class PartUsageManageService implements IPartUsageManageService {
     }
 
     @Override
-    public byte[] getTemplate() throws IOException {
+    public byte[] getTemplate() {
         return usagePartRepository.getUsagePartTemplate();
     }
 

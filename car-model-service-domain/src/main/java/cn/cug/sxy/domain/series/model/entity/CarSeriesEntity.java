@@ -8,9 +8,6 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.Random;
-import java.util.UUID;
-
 /**
  * @version 1.0
  * @Date 2025/7/21 15:08
@@ -44,6 +41,18 @@ public class CarSeriesEntity {
      * 车型系列描述
      */
     private String description;
+    /**
+     * 创建人
+     */
+    private String creator;
+    /**
+     * 当前编辑人
+     */
+    private String currentEditor;
+    /**
+     * 编辑状态
+     */
+    private String editStatus;
 
     public static CarSeriesEntity create(
             SeriesCode seriesCode,
@@ -69,7 +78,26 @@ public class CarSeriesEntity {
                 .brand(brand)
                 .seriesName(seriesName)
                 .description(description)
+                .editStatus("NORMAL")
+                .currentEditor(null)
                 .build();
+    }
+
+    public CarSeriesEntity update(SeriesCode seriesCode, Brand brand, String seriesName, String description) {
+        if (seriesCode != null) {
+            this.seriesCode = seriesCode;
+        }
+        if (brand != null) {
+            this.brand = brand;
+        }
+        if (seriesName != null) {
+            this.seriesName = seriesName;
+        }
+        if (description != null) {
+            this.description = description;
+        }
+
+        return this;
     }
 
 }

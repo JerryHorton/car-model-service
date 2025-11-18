@@ -42,6 +42,12 @@ public class SystemCategoryUpdateRequestDTO {
     /**
      * 排序顺序
      */
+    @NotNull(message = "排序顺序不能为空")
     private Integer sortOrder;
+    /**
+     * 状态
+     */
+    @NotNull(message = "状态不能为空")
+    private String status;
 
 }

@@ -16,22 +16,25 @@ public enum Status {
 
     ENABLED("ENABLED", "启用"),
     DISABLED("DISABLED", "禁用"),
-    DELETED("DELETED", "删除");
+    DELETED("DELETED", "删除"),
+    NORMAL("NORMAL", "正常"),
+    EDITING("EDITING", "编辑中"),
+    DRAFT("DRAFT", "草稿"),
+    ;
 
     private final String code;
     private final String info;
 
     public static Status fromCode(String code) {
-        switch (code) {
-            case "ENABLED":
-                return ENABLED;
-            case "DISABLED":
-                return DISABLED;
-            case "DELETED":
-                return DELETED;
-            default:
-                throw new IllegalArgumentException("Invalid CategoryStatus code: " + code);
-        }
+        return switch (code) {
+            case "ENABLED" -> ENABLED;
+            case "DISABLED" -> DISABLED;
+            case "DELETED" -> DELETED;
+            case "NORMAL" -> NORMAL;
+            case "EDITING" -> EDITING;
+            case "DRAFT" -> DRAFT;
+            default -> throw new IllegalArgumentException("Invalid Status code: " + code);
+        };
     }
 
 }

@@ -1,5 +1,6 @@
 package cn.cug.sxy.api.dto;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -37,10 +38,12 @@ public class InstanceQueryRequestDTO implements Serializable {
     /**
      * 当前页码
      */
+    @NotNull(message = "当前页码不能为空")
     private Integer pageNo;
     /**
      * 每页条数
      */
+    @NotNull(message = "每页条数不能为空")
     private Integer pageSize;
 
 }

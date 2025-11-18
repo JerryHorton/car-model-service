@@ -53,10 +53,6 @@ public class UsageCreationVO implements Serializable {
          */
         private String explodedViewImg;
         /**
-         * 下载URL
-         */
-        private String downloadUrl;
-        /**
          * 状态
          */
         private String status;

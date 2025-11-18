@@ -8,8 +8,11 @@
         <result column="template_name" property="templateName"/>
         <result column="template_desc" property="templateDesc"/>
         <result column="version" property="version"/>
+        <result column="source_template_id" property="sourceTemplateId"/>
         <result column="status" property="status"/>
         <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
         <result column="created_time" property="createdTime"/>
         <result column="updated_time" property="updatedTime"/>
     </resultMap>
@@ -20,18 +23,21 @@
         template_name,
         template_desc,
         version,
+        source_template_id,
         status,
         creator,
+        current_editor,
+        edit_status,
         created_time,
         updated_time
     </sql>
 
     <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.TemplateStructurePO" useGeneratedKeys="true"
             keyProperty="id">
-        INSERT INTO structure_template (template_code, template_name, template_desc, version, status, creator,
-                                        created_time, updated_time)
-        VALUES (#{templateCode}, #{templateName}, #{templateDesc}, #{version}, #{status}, #{creator},
-                NOW(), NOW())
+        INSERT INTO structure_template (template_code, template_name, template_desc, version, source_template_id, status, creator,
+                                        current_editor, edit_status, created_time, updated_time)
+        VALUES (#{templateCode}, #{templateName}, #{templateDesc}, #{version}, #{sourceTemplateId}, #{status}, #{creator},
+                NULL, 'NORMAL', NOW(), NOW())
     </insert>
 
     <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.TemplateStructurePO">
@@ -50,6 +56,30 @@
             updated_time = NOW()
         WHERE id = #{id}
     </update>
+
+    <update id="removeEditor">
+        UPDATE structure_template
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL',
+            updated_time   = NOW()
+        WHERE id = #{id}
+          AND current_editor = #{editor}
+    </update>
+
+    <update id="updateCurrentEditor">
+        UPDATE structure_template
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING',
+            updated_time   = NOW()
+        WHERE id = #{id}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
+    </update>
+
+    <delete id="deleteById" parameterType="java.lang.Long">
+        DELETE
+        FROM structure_template
+        WHERE id = #{id}
+    </delete>
 
     <select id="selectById" resultMap="dataMap" parameterType="java.lang.Long">
         SELECT

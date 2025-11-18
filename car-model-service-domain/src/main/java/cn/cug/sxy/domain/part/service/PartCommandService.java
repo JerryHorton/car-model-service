@@ -1,5 +1,6 @@
 package cn.cug.sxy.domain.part.service;
 
+import cn.cug.sxy.domain.draft.service.DraftOperationTemplate;
 import cn.cug.sxy.domain.part.adapter.repository.IPartRepository;
 import cn.cug.sxy.domain.part.model.entity.PartBindHourExcelData;
 import cn.cug.sxy.domain.part.model.entity.PartEntity;
@@ -7,13 +8,12 @@ import cn.cug.sxy.domain.part.model.entity.PartBindHourResultEntity;
 import cn.cug.sxy.domain.part.model.valobj.PartCode;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
-import cn.cug.sxy.types.enums.ResponseCode;
+import cn.cug.sxy.types.enums.*;
 import cn.cug.sxy.types.exception.AppException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,9 +29,13 @@ import java.util.Optional;
 public class PartCommandService implements IPartCommandService {
 
     private final IPartRepository partRepository;
+    private final DraftOperationTemplate draftOperationTemplate;
 
-    public PartCommandService(IPartRepository partRepository) {
+    public PartCommandService(
+            IPartRepository partRepository,
+            DraftOperationTemplate draftOperationTemplate) {
         this.partRepository = partRepository;
+        this.draftOperationTemplate = draftOperationTemplate;
     }
 
     @Override
@@ -51,7 +55,7 @@ public class PartCommandService implements IPartCommandService {
     public PartEntity updatePart(PartId partId, String name, String remark) {
         // 查找备件
         Optional<PartEntity> partEntityOpt = partRepository.findById(partId);
-        if (!partEntityOpt.isPresent()) {
+        if (partEntityOpt.isEmpty()) {
             throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
         }
         // 更新备件信息
@@ -65,7 +69,7 @@ public class PartCommandService implements IPartCommandService {
     public boolean enablePart(PartId partId) {
         // 查找备件
         Optional<PartEntity> partEntity = partRepository.findById(partId);
-        if (!partEntity.isPresent()) {
+        if (partEntity.isEmpty()) {
             throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
         }
 
@@ -77,7 +81,7 @@ public class PartCommandService implements IPartCommandService {
     public boolean disablePart(PartId partId) {
         // 查找备件
         Optional<PartEntity> partEntity = partRepository.findById(partId);
-        if (!partEntity.isPresent()) {
+        if (partEntity.isEmpty()) {
             throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
         }
 
@@ -89,7 +93,7 @@ public class PartCommandService implements IPartCommandService {
     public boolean deletePart(PartId partId) {
         // 查找备件
         Optional<PartEntity> partEntity = partRepository.findById(partId);
-        if (!partEntity.isPresent()) {
+        if (partEntity.isEmpty()) {
             throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
         }
 
@@ -98,7 +102,49 @@ public class PartCommandService implements IPartCommandService {
     }
 
     @Override
-    public List<PartBindHourResultEntity> batchBindHours(MultipartFile file, String creator) throws IOException {
+    public PartEntity createPartDraft(PartCode partCode, String name, String creator, String remark) {
+        // 检查编码是否已存在
+        if (partRepository.existsByCode(partCode)) {
+            throw new AppException(ResponseCode.PART_CODE_EXISTS_ERROR);
+        }
+
+        return draftOperationTemplate.executeCreate(
+                () -> PartEntity.create(partCode, name, creator, remark),
+                null,
+                BizType.PART,
+                "创建备件"
+        );
+    }
+
+    @Override
+    public PartEntity updatePartWithDraft(PartId partId, String name, Status status, String remark) {
+        Optional<PartEntity> partEntityOpt = partRepository.findById(partId);
+        if (partEntityOpt.isEmpty()) {
+            throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
+        }
+        PartEntity partEntity = partEntityOpt.get();
+
+        return draftOperationTemplate.executeUpdate(
+                partEntity,
+                entity -> entity.update(name, remark),
+                entity -> entity.getId().getId(),
+                BizType.PART,
+                "更新备件"
+        );
+    }
+
+    @Override
+    public int clearEditor(Long bizKey, String editor) {
+        return partRepository.removeEditor(new PartId(bizKey), editor);
+    }
+
+    @Override
+    public boolean occupyAtomic(PartId partId, String editor) {
+        return partRepository.occupyAtomic(partId, editor);
+    }
+
+    @Override
+    public List<PartBindHourResultEntity> batchBindHours(MultipartFile file, String creator) {
         try {
             // 初始化结果列表
             List<PartBindHourResultEntity> results = new ArrayList<>();
@@ -116,7 +162,7 @@ public class PartCommandService implements IPartCommandService {
                 }
                 // 查询备件
                 Optional<PartEntity> partOpt = partRepository.findByCode(new PartCode(relation.getPartCode()));
-                if (!partOpt.isPresent()) {
+                if (partOpt.isEmpty()) {
                     results.add(buildErrorResult(rowNumber, relation, "备件不存在"));
                     continue;
                 }
@@ -165,7 +211,7 @@ public class PartCommandService implements IPartCommandService {
     public boolean unbindHour(PartId partId, WorkHourId hourId) {
         // 查找备件
         Optional<PartEntity> partEntityOpt = partRepository.findById(partId);
-        if (!partEntityOpt.isPresent()) {
+        if (partEntityOpt.isEmpty()) {
             throw new AppException(ResponseCode.PART_NOT_FOUND_ERROR);
         }
 
@@ -175,12 +221,8 @@ public class PartCommandService implements IPartCommandService {
 
     @Override
     public String uploadTemplate(MultipartFile file) {
-        return partRepository.uploadTemplate(file);
-    }
-
-    @Override
-    public String getTemplateInfo() {
-        return partRepository.getTemplateInfo();
+        partRepository.uploadTemplate(file);
+        return TemplateFileType.PART_HOUR.generateTemplatePath();
     }
 
 } 

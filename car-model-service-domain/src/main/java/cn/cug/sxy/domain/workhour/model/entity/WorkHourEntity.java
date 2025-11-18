@@ -2,18 +2,15 @@ package cn.cug.sxy.domain.workhour.model.entity;
 
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourCode;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
-import cn.cug.sxy.domain.workhour.model.valobj.WorkHourStatus;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourType;
+import cn.cug.sxy.types.enums.Status;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.Date;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * @version 1.0
@@ -41,6 +38,14 @@ public class WorkHourEntity {
      */
     private WorkHourCode code;
     /**
+     * 备件ID
+     */
+    private Long partId;
+    /**
+     * 用法ID
+     */
+    private Long usageId;
+    /**
      * 工时描述
      */
     private String description;
@@ -59,7 +64,15 @@ public class WorkHourEntity {
     /**
      * 状态
      */
-    private WorkHourStatus status;
+    private Status status;
+    /**
+     * 当前编辑人
+     */
+    private String currentEditor;
+    /**
+     * 编辑状态
+     */
+    private String editStatus;
     /**
      * 创建人
      */
@@ -106,7 +119,9 @@ public class WorkHourEntity {
                 .type(type)
                 .parentId(parentId)
                 .stepOrder(stepOrder)
-                .status(WorkHourStatus.ENABLED)
+                .status(Status.ENABLED)
+                .editStatus("NORMAL")
+                .currentEditor(null)
                 .creator(creator)
                 .build();
     }
@@ -128,7 +143,10 @@ public class WorkHourEntity {
     /**
      * 更新工时信息
      */
-    public void update(String description, BigDecimal standardHours, Integer stepOrder) {
+    public void update(String code, String description, BigDecimal standardHours, Integer stepOrder, Status status) {
+        if (code != null) {
+            this.code = new WorkHourCode(code);
+        }
         if (description != null) {
             this.description = description;
         }
@@ -142,27 +160,31 @@ public class WorkHourEntity {
             }
             this.stepOrder = stepOrder;
         }
+        if (status != null) {
+            this.status = status;
+        }
     }
 
     /**
      * 启用工时
      */
     public void enable() {
-        this.status = WorkHourStatus.ENABLED;
+        this.status = Status.ENABLED;
     }
 
     /**
      * 禁用工时
      */
     public void disable() {
-        this.status = WorkHourStatus.DISABLED;
+        this.status = Status.DISABLED;
     }
 
     /**
      * 删除工时
      */
     public void delete() {
-        this.status = WorkHourStatus.DELETED;
+        this.status = Status.DELETED;
     }
+
 
 } 

@@ -30,25 +30,45 @@
     </insert>
 
     <!-- 更新任务状态 -->
-    <update id="updateState" parameterType="cn.cug.sxy.infrastructure.dao.po.TaskPO">
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.TaskPO">
         UPDATE task
-        SET state           = #{state},
-            retry_count     = #{retryCount},
-            max_retries     = #{maxRetries},
-            error_message   = #{errorMessage},
-            last_retry_time = NOW(),
-            updated_time    = NOW()
+        <set>
+            <if test="state != null">
+                state = #{state},
+            </if>
+            <if test="retryCount != null">
+                retry_count = #{retryCount},
+            </if>
+            <if test="maxRetries != null">
+                max_retries = #{maxRetries},
+            </if>
+            <if test="errorMessage != null">
+                error_message = #{errorMessage},
+            </if>
+            <if test="lastRetryTime != null">
+                last_retry_time = #{lastRetryTime},
+            </if>
+            updated_time = NOW()
+        </set>
         WHERE message_id = #{messageId}
     </update>
 
-    <!-- 更新任务重试信息 -->
-    <update id="updateRetryInfo" parameterType="cn.cug.sxy.infrastructure.dao.po.TaskPO">
+    <!-- 更新重试信息 -->
+    <update id="updateRetryInfo">
         UPDATE task
         SET retry_count     = #{retryCount},
             error_message   = #{errorMessage},
             last_retry_time = NOW(),
             updated_time    = NOW()
         WHERE message_id = #{messageId}
+    </update>
+
+    <update id="updateStatusPublished">
+        UPDATE task
+        SET state        = 'PUBLISHED',
+            updated_time = NOW()
+        WHERE message_id = #{messageId}
+          AND state = 'CREATE'
     </update>
 
     <!-- 根据消息ID查询任务 -->
@@ -69,12 +89,13 @@
     </select>
 
     <!-- 根据状态查询任务列表 -->
-    <select id="selectByState" parameterType="string" resultMap="dataMap">
+    <select id="selectByState" resultMap="dataMap">
         SELECT
         <include refid="Base_Column_List"/>
         FROM task
         WHERE state = #{state}
         ORDER BY created_time DESC
+        LIMIT #{limit}
     </select>
 
     <!-- 查询失败的任务列表 -->
@@ -108,7 +129,7 @@
     </select>
 
     <!-- 查询超时处理中的任务列表 -->
-    <select id="selectTimeoutProcessingTasks" parameterType="java.time.LocalDateTime" resultMap="dataMap">
+    <select id="selectTimeoutProcessingTasks" resultMap="dataMap">
         SELECT
         <include refid="Base_Column_List"/>
         FROM task

@@ -8,20 +8,15 @@ import cn.cug.sxy.domain.structure.model.valobj.NodeType;
 import cn.cug.sxy.domain.usage.adapter.repository.IUsageConfigCombinationRepository;
 import cn.cug.sxy.domain.usage.adapter.repository.IUsageRepository;
 import cn.cug.sxy.domain.usage.model.aggregate.UsageAggregate;
-import cn.cug.sxy.domain.usage.model.entity.ConfigItemEntity;
+import cn.cug.sxy.domain.usage.model.entity.*;
 import cn.cug.sxy.domain.usage.model.valobj.*;
-import cn.cug.sxy.domain.usage.model.entity.UsageConfigCombinationEntity;
-import cn.cug.sxy.domain.usage.model.entity.UsageEntity;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.types.exception.AppException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -55,16 +50,14 @@ public class UsageManagementService implements IUsageManagementService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public UsageCreationAggregate createUsage(Long instanceId, Long parentGroupNodeId, Long groupId,
-                                              String usageName, MultipartFile explodedViewFile, Integer sortOrder,
-                                              String creator, List<UsageConfigCombinationSpec> combinationSpecs) {
-        // 1. 参数验证
-        validateCreateUsageParams(instanceId, parentGroupNodeId, groupId, usageName, creator);
-        // 2. 验证配置组合的有效性
+    public UsageCreationAggregate createUsage(Long instanceId, Long parentGroupNodeId,
+                                              String usageName, MultipartFile explodedViewFile, String bizId,
+                                              Integer sortOrder, String creator, List<UsageConfigCombinationSpec> combinationSpecs) {
+        // 1. 验证配置组合的有效性
         if (combinationSpecs != null && !combinationSpecs.isEmpty()) {
             validateUsageCombinations(combinationSpecs);
         }
-        // 3. 验证父节点存在且为GROUP类型
+        // 2. 验证父节点存在且为GROUP类型
         InstanceNodeId parentNodeId = new InstanceNodeId(parentGroupNodeId);
         Optional<StructureInstanceNodeEntity> parentNodeOpt = instanceNodeRepository.findById(parentNodeId);
         if (parentNodeOpt.isEmpty()) {
@@ -74,32 +67,25 @@ public class UsageManagementService implements IUsageManagementService {
         if (parentNode.getNodeType() != NodeType.GROUP) {
             throw new AppException("父节点必须是GROUP类型");
         }
-        // 4. 创建用法实体（Repository层处理文件上传）
-        UsageEntity usage = UsageEntity.create(usageName, null, creator.trim());
-        UsageEntity savedUsage = usageRepository.save(usage, explodedViewFile, groupId);
-        // 5. 创建配置组合
+        // 3. 创建用法实体
+        UsageEntity usage = UsageEntity.create(bizId, usageName, creator);
+        UsageEntity savedUsage = usageRepository.save(usage, explodedViewFile);
+        // 4. 创建配置组合
         List<UsageConfigCombinationEntity> savedCombinations = new ArrayList<>();
         if (combinationSpecs != null && !combinationSpecs.isEmpty()) {
             savedCombinations = createCombinations(savedUsage.getId(), combinationSpecs);
         }
-        // 6. 创建用法类型的实例节点
+        // 5. 创建用法类型的实例节点
         StructureInstanceNodeEntity usageNode = createUsageInstanceNode(
                 new InstanceId(instanceId), parentNodeId, savedUsage, sortOrder, creator, parentNode);
-        // 7. 返回结果
+        // 6. 返回结果
         return new UsageCreationAggregate(savedUsage, savedCombinations, usageNode);
     }
 
     @Override
     public UsageAggregate updateUsage(UsageId usageId, String usageName,
-                                      MultipartFile explodedViewFile, Long groupId,
+                                      MultipartFile explodedViewFile,
                                       List<UsageConfigCombinationSpec> combinationSpecs) {
-        // 参数验证
-        if (usageId == null) {
-            throw new IllegalArgumentException("用法ID不能为空");
-        }
-        if (usageName == null || usageName.trim().isEmpty()) {
-            throw new IllegalArgumentException("用法名称不能为空");
-        }
         // 查询现有用法
         Optional<UsageEntity> usageOpt = usageRepository.findById(usageId);
         if (usageOpt.isEmpty()) {
@@ -108,25 +94,96 @@ public class UsageManagementService implements IUsageManagementService {
         // 更新用法基本信息（Repository层处理文件上传）
         UsageEntity usage = usageOpt.get();
         // 先不设置图片URL，让Repository处理
-        usage.update(usageName.trim(), null);
-        // 使用带文件处理的save方法
-        UsageEntity updatedUsage;
-        if (explodedViewFile != null && !explodedViewFile.isEmpty()) {
-            // 有新文件，使用文件处理的save方法
-            updatedUsage = usageRepository.save(usage, explodedViewFile, groupId);
-        } else {
-            // 没有新文件，使用普通save方法
-            updatedUsage = usageRepository.save(usage);
-        }
+        usage.update(usageName, null);
+        UsageEntity updatedUsage = usageRepository.update(usage, explodedViewFile);
         // 更新配置组合（如果提供了新的配置组合）
         List<UsageConfigCombinationEntity> updatedCombinations;
         if (combinationSpecs != null) {
-            // 验证新的配置组合
+            // 验证新的配置组合（含内部去重和类别冲突）
             validateUsageCombinations(combinationSpecs);
-            // 删除现有配置组合
-            combinationRepository.deleteByUsageId(usageId);
-            // 创建新的配置组合
-            updatedCombinations = createCombinations(usageId, combinationSpecs);
+            // 与现存组合进行签名对比，支持“原地更新”：名称/排序变化直接更新，新增则创建，缺失则删除
+            List<UsageConfigCombinationEntity> existing = combinationRepository.findByUsageId(usageId);
+            Map<String, UsageConfigCombinationEntity> existingSigToEntity = new HashMap<>();
+            if (existing != null && !existing.isEmpty()) {
+                for (UsageConfigCombinationEntity e : existing) {
+                    String sig = (e.getConfigItemIds() == null || e.getConfigItemIds().isEmpty())
+                            ? "[]"
+                            : e.getConfigItemIds().stream()
+                            .map(ConfigItemId::getId)
+                            .distinct()
+                            .sorted()
+                            .map(String::valueOf)
+                            .collect(Collectors.joining(","));
+                    existingSigToEntity.putIfAbsent(sig, e);
+                }
+            }
+            List<UsageConfigCombinationEntity> resultList = new ArrayList<>();
+            // 遍历期望的组合：
+            // - 若携带 combinationId：优先按ID原地更新（名称/排序/配置项集合）。
+            // - 若未携带ID：按签名匹配原地更新（仅名称/排序），否则创建。
+            for (int i = 0; i < combinationSpecs.size(); i++) {
+                UsageConfigCombinationSpec spec = combinationSpecs.get(i);
+                String newSig = (spec.getConfigItemIds() == null || spec.getConfigItemIds().isEmpty())
+                        ? "[]"
+                        : spec.getConfigItemIds().stream()
+                        .map(ConfigItemId::getId)
+                        .distinct()
+                        .sorted()
+                        .map(String::valueOf)
+                        .collect(Collectors.joining(","));
+                // 1) 优先按ID更新
+                if (spec.getCombinationId() != null) {
+                    Optional<UsageConfigCombinationEntity> byId = combinationRepository.findById(new UsageConfigCombinationId(spec.getCombinationId()));
+                    if (byId.isEmpty()) {
+                        throw new AppException("要更新的配置组合不存在：ID=" + spec.getCombinationId());
+                    }
+                    UsageConfigCombinationEntity entity = byId.get();
+                    // 若配置项集合变化，需重新计算签名并判断是否与其他现存重复
+                    String oldSig = (entity.getConfigItemIds() == null || entity.getConfigItemIds().isEmpty())
+                            ? "[]"
+                            : entity.getConfigItemIds().stream().map(ConfigItemId::getId).distinct().sorted().map(String::valueOf).collect(Collectors.joining(","));
+                    boolean itemsChanged = !Objects.equals(oldSig, newSig);
+                    if (itemsChanged) {
+                        UsageConfigCombinationEntity dup = existingSigToEntity.get(newSig);
+                        if (dup != null && !Objects.equals(dup.getId(), entity.getId())) {
+                            String dupName = dup.getCombinationName();
+                            Long dupId = dup.getId() != null ? dup.getId().getId() : null;
+                            throw new AppException("配置组合重复：第" + (i + 1) + "项更新后与已存在的组合(" + (dupName != null ? dupName : ("ID=" + dupId)) + ")配置项集合相同");
+                        }
+                    }
+                    // 更新配置项组合
+                    entity.updateInfo(spec.getCombinationName());
+                    entity.updateConfigItems(spec.getConfigItemIds());
+                    entity = combinationRepository.update(entity);
+                    resultList.add(entity);
+                    // 同步映射表
+                    existingSigToEntity.put(newSig, entity);
+
+                    continue;
+                }
+                // 2) 无ID则按签名匹配原地更新（仅名称/排序），否则创建
+                UsageConfigCombinationEntity exist = existingSigToEntity.get(newSig);
+                if (exist != null) {
+                    boolean noNameChange = Objects.equals(spec.getCombinationName(), exist.getCombinationName());
+                    if (noNameChange) {
+                        throw new AppException("重复添加的配置组合：第" + (i + 1) + "项与已存在组合完全相同（名称/配置项集合均一致）");
+                    }
+                    exist.updateInfo(spec.getCombinationName());
+                    UsageConfigCombinationEntity saved = combinationRepository.save(exist);
+                    resultList.add(saved);
+                } else {
+                    UsageConfigCombinationEntity created = combinationRepository.save(
+                            UsageConfigCombinationEntity.create(
+                                    usageId,
+                                    spec.getCombinationName(),
+                                    spec.getConfigItemIds()
+                            )
+                    );
+                    resultList.add(created);
+                    existingSigToEntity.put(newSig, created);
+                }
+            }
+            updatedCombinations = resultList;
         } else {
             // 不更新配置组合，查询现有的
             updatedCombinations = combinationRepository.findByUsageId(usageId);
@@ -146,15 +203,17 @@ public class UsageManagementService implements IUsageManagementService {
     }
 
     @Override
-    public List<UsageConfigCombinationEntity> findUsageDetail(UsageId usageId) {
+    public UsageDetailEntity findUsageDetail(UsageId usageId) {
         if (usageId == null) {
             throw new IllegalArgumentException("用法ID不能为空");
         }
+        UsageDetailEntity usageDetail = new UsageDetailEntity();
         // 1. 查询用法基本信息
         Optional<UsageEntity> usageOpt = usageRepository.findById(usageId);
-        if (!usageOpt.isPresent()) {
+        if (usageOpt.isEmpty()) {
             throw new AppException("用法不存在，ID: " + usageId.getId());
         }
+        usageDetail.setUsage(usageOpt.get());
         // 2. 查询配置组合
         List<UsageConfigCombinationEntity> combinations = combinationRepository.findByUsageId(usageId);
         // 3. 为每个配置组合加载完整的配置项信息
@@ -167,30 +226,32 @@ public class UsageManagementService implements IUsageManagementService {
                 combination.loadConfigItemDetails(configItems);
             }
         }
+        // 4. 设置配置组合到详情实体
+        usageDetail.setConfigCombinations(combinations);
 
-        return combinations;
-    }
-
-    @Override
-    public UsageEntity updateUsageStatus(UsageId usageId, boolean enabled) {
-        return null;
+        return usageDetail;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean deleteUsage(UsageId usageId) {
-        return updateStatus(usageId, Status.DELETED);
+        if (usageId == null) {
+            return false;
+        }
+        updateStatus(usageId, Status.DELETED);
+
+        return true;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean restoreUsage(UsageId usageId) {
-        return updateStatus(usageId, Status.ENABLED);
-    }
+        if (usageId == null) {
+            return false;
+        }
+        updateStatus(usageId, Status.ENABLED);
 
-    @Override
-    public String getUsageConfigDescription(UsageId usageId) {
-        return "";
+        return true;
     }
 
     @Override
@@ -199,17 +260,34 @@ public class UsageManagementService implements IUsageManagementService {
             // 允许没有配置组合
             return;
         }
-        for (UsageConfigCombinationSpec spec : combinationSpecs) {
+        // 使用签名集合检测重复（配置项ID集合无序等价），保留首次出现位置
+        Map<String, Integer> signatureFirstIndex = new HashMap<>();
+        for (int idx = 0; idx < combinationSpecs.size(); idx++) {
+            UsageConfigCombinationSpec spec = combinationSpecs.get(idx);
             // 使用规格说明的验证方法
             if (!spec.isValid()) {
-                throw new AppException("配置组合规格说明无效");
+                throw new AppException("配置组合规格说明无效：第" + (idx + 1) + "项");
             }
             // 验证配置项的有效性
             configManagementService.validateConfigItems(spec.getConfigItemIds());
             // 检查同类别冲突
             if (configManagementService.hasConflictingCategories(spec.getConfigItemIds())) {
-                throw new AppException("配置组合中存在同类别的多个配置项");
+                throw new AppException("配置组合中存在同类别的多个配置项：第" + (idx + 1) + "项");
             }
+            // 生成配置项集合签名（去重 + 排序），用于判重
+            String signature = (spec.getConfigItemIds() == null || spec.getConfigItemIds().isEmpty())
+                    ? "[]"
+                    : spec.getConfigItemIds().stream()
+                    .map(ConfigItemId::getId)
+                    .distinct()
+                    .sorted()
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(","));
+            Integer first = signatureFirstIndex.get(signature);
+            if (first != null) {
+                throw new AppException("存在重复的配置组合：第" + (idx + 1) + "项与第" + (first + 1) + "项配置项集合相同");
+            }
+            signatureFirstIndex.put(signature, idx);
         }
     }
 
@@ -253,27 +331,22 @@ public class UsageManagementService implements IUsageManagementService {
         return usageRepository.findByIds(usageIds);
     }
 
-    private boolean updateStatus(UsageId usageId, Status status) {
-        if (usageId == null || status == null) {
-            throw new IllegalArgumentException("用法ID不能为空");
-        }
+    private void updateStatus(UsageId usageId, Status status) {
         // 查询用法实体
         Optional<UsageEntity> usageOpt = usageRepository.findById(usageId);
-        if (!usageOpt.isPresent()) {
+        if (usageOpt.isEmpty()) {
             throw new AppException("用法不存在，ID: " + usageId.getId());
         }
         UsageEntity usage = usageOpt.get();
         // 检查状态
         if (usage.getStatus() == status) {
-            return true;
+            return;
         }
-        // 设置为删除状态（逻辑删除）
         usage.setStatus(status);
-        usageRepository.save(usage);
-        // 删除对应实例节点（逻辑删除）
+        // 更新用法实体
+        usageRepository.updateStatus(usage);
+        // 更新实例节点状态
         instanceNodeRepository.updateStatusByUsageId(usageId, status);
-
-        return true;
     }
 
     /**
@@ -286,13 +359,11 @@ public class UsageManagementService implements IUsageManagementService {
     private List<UsageConfigCombinationEntity> createCombinations(UsageId usageId,
                                                                   List<UsageConfigCombinationSpec> combinationSpecs) {
         List<UsageConfigCombinationEntity> savedCombinations = new ArrayList<>();
-        for (int i = 0; i < combinationSpecs.size(); i++) {
-            UsageConfigCombinationSpec spec = combinationSpecs.get(i);
+        for (UsageConfigCombinationSpec spec : combinationSpecs) {
             // 创建配置组合实体
             UsageConfigCombinationEntity combination = UsageConfigCombinationEntity.create(
                     usageId,
                     spec.getCombinationName(),
-                    spec.getSortOrder() != null ? spec.getSortOrder() : (i + 1),
                     spec.getConfigItemIds()
             );
             // 保存配置组合
@@ -329,28 +400,6 @@ public class UsageManagementService implements IUsageManagementService {
         }
 
         return usageNode;
-    }
-
-    /**
-     * 验证创建用法的参数
-     */
-    private void validateCreateUsageParams(Long instanceId, Long parentGroupNodeId, Long groupId,
-                                           String usageName, String creator) {
-        if (instanceId == null) {
-            throw new IllegalArgumentException("实例ID不能为空");
-        }
-        if (parentGroupNodeId == null) {
-            throw new IllegalArgumentException("父节点ID不能为空");
-        }
-        if (groupId == null || groupId <= 0) {
-            throw new IllegalArgumentException("分组ID不能为空或小于等于0");
-        }
-        if (usageName == null || usageName.trim().isEmpty()) {
-            throw new IllegalArgumentException("用法名称不能为空");
-        }
-        if (creator == null || creator.trim().isEmpty()) {
-            throw new IllegalArgumentException("创建人不能为空");
-        }
     }
 
     /**

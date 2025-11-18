@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,13 +13,13 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class CarModelPO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class CarModelPO extends BasePO {
 
-    /**
-     * 自增ID
-     */
-    private Long id;
     /**
      * 车型编码
      */
@@ -35,10 +37,6 @@ public class CarModelPO {
      */
     private String powerType;
     /**
-     * 车型状态，包括"待发布"、"已发布"、"废止"三种状态
-     */
-    private String status;
-    /**
      * 车型系列ID
      */
     private Long seriesId;
@@ -47,20 +45,8 @@ public class CarModelPO {
      */
     private String iconPath;
     /**
-     * 车型下载图标文件下载路径
-     */
-    private String downloadUrl;
-    /**
      * 车型描述
      */
     private String description;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

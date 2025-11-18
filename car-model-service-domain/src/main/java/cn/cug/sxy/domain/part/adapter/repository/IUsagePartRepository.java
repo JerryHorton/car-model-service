@@ -99,9 +99,8 @@ public interface IUsagePartRepository {
      *
      * @param file Excel文件
      * @return 用法备件数据列表
-     * @throws IOException IO异常
      */
-    List<UsageBindPartExcelData> readUsagePartExcel(MultipartFile file) throws IOException;
+    List<UsageBindPartExcelData> readUsagePartExcel(MultipartFile file);
 
     /**
      * 验证用法备件数据
@@ -115,16 +114,8 @@ public interface IUsagePartRepository {
      * 上传用法备件关联模板
      *
      * @param file 模板文件
-     * @return 上传结果信息
      */
-    String uploadTemplate(MultipartFile file);
-
-    /**
-     * 获取用法备件关联模板信息
-     *
-     * @return 模板信息
-     */
-    String getTemplateInfo();
+    void uploadTemplate(MultipartFile file);
 
     /**
      * 检查用法备件关联模板是否存在
@@ -137,8 +128,7 @@ public interface IUsagePartRepository {
      * 获取用法备件关联模板文件
      *
      * @return 模板文件字节数组
-     * @throws IOException 读取异常
      */
-    byte[] getUsagePartTemplate() throws IOException;
+    byte[] getUsagePartTemplate();
 
 }

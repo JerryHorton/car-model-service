@@ -1,27 +1,27 @@
 package cn.cug.sxy.trigger.http;
 
 import cn.cug.sxy.api.ICarSeriesModelService;
-import cn.cug.sxy.api.dto.CarModelCreateRequestDTO;
-import cn.cug.sxy.api.dto.CarSeriesCreateRequestDTO;
+import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
-import cn.cug.sxy.api.vo.CarModelVO;
-import cn.cug.sxy.api.vo.CarSeriesVO;
+import cn.cug.sxy.api.vo.*;
+import cn.cug.sxy.domain.draft.service.IEditDraftService;
+import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
+import cn.cug.sxy.domain.draft.service.merge.CarModelDraftMerge;
+import cn.cug.sxy.domain.draft.service.merge.CarSeriesDraftMerge;
 import cn.cug.sxy.domain.series.model.entity.CarModelEntity;
-import cn.cug.sxy.domain.series.model.valobj.ModelCode;
-import cn.cug.sxy.domain.series.model.valobj.PowerType;
+import cn.cug.sxy.domain.series.model.valobj.*;
 import cn.cug.sxy.domain.series.service.ICarModelCommandService;
 import cn.cug.sxy.domain.series.service.ICarModelQueryService;
 import cn.cug.sxy.domain.series.model.entity.CarSeriesEntity;
-import cn.cug.sxy.domain.series.model.valobj.Brand;
-import cn.cug.sxy.domain.series.model.valobj.SeriesCode;
-import cn.cug.sxy.domain.series.model.valobj.SeriesId;
 import cn.cug.sxy.domain.series.service.ICarSeriesCommandService;
 import cn.cug.sxy.domain.series.service.ICarSeriesQueryService;
-import cn.cug.sxy.types.enums.ResponseCode;
+import cn.cug.sxy.trigger.http.converter.ToVOConverter;
+import cn.cug.sxy.trigger.http.util.ControllerHelper;
+import cn.cug.sxy.trigger.http.util.DraftQueryHelper;
 import cn.cug.sxy.types.exception.AppException;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 /**
  * @version 1.0
  * @Date 2025/8/8 16:35
- * @Description
+ * @Description 车型车系控制器
  * @Author jerryhotton
  */
 
@@ -38,23 +38,34 @@ import java.util.stream.Collectors;
 @RestController
 @CrossOrigin("*")
 @RequestMapping("/api/v1/series/")
-@DubboService(version = "1.0")
 public class CarSeriesModelController implements ICarSeriesModelService {
 
     private final ICarSeriesQueryService carSeriesQueryService;
     private final ICarModelQueryService carModelQueryService;
     private final ICarSeriesCommandService carSeriesCommandService;
     private final ICarModelCommandService carModelCommandService;
+    private final CarSeriesDraftMerge carSeriesDraftMerge;
+    private final CarModelDraftMerge carModelDraftMerge;
+    private final IEditDraftService editDraftService;
+    private final ToVOConverter toVOConverter;
 
     public CarSeriesModelController(
             ICarSeriesQueryService carSeriesQueryService,
             ICarModelQueryService carModelQueryService,
             ICarSeriesCommandService carSeriesCommandService,
-            ICarModelCommandService carModelCommandService) {
+            ICarModelCommandService carModelCommandService,
+            CarSeriesDraftMerge carSeriesDraftMerge,
+            CarModelDraftMerge carModelDraftMerge,
+            IEditDraftService editDraftService,
+            ToVOConverter toVOConverter) {
         this.carSeriesQueryService = carSeriesQueryService;
         this.carModelQueryService = carModelQueryService;
         this.carSeriesCommandService = carSeriesCommandService;
         this.carModelCommandService = carModelCommandService;
+        this.carSeriesDraftMerge = carSeriesDraftMerge;
+        this.carModelDraftMerge = carModelDraftMerge;
+        this.editDraftService = editDraftService;
+        this.toVOConverter = toVOConverter;
     }
 
     @RequestMapping(value = "create_series", method = RequestMethod.POST)
@@ -63,235 +74,307 @@ public class CarSeriesModelController implements ICarSeriesModelService {
         String seriesCode = requestDTO.getSeriesCode();
         String seriesName = requestDTO.getSeriesName();
         String brand = requestDTO.getBrand();
-        String creator = requestDTO.getCreator();
-        try {
-            log.info("创建车系 seriesCode={}, seriesName={}, brand={}, creator={}",
-                    seriesCode, seriesName, brand, creator);
-            CarSeriesEntity carSeries = carSeriesCommandService.createCarSeries(
+        String creator = CurrentUserContext.username();
+        log.info("创建车系 seriesCode={}, seriesName={}, brand={}, creator={}",
+                seriesCode, seriesName, brand, creator);
+
+        return ControllerHelper.execute(() -> {
+            // 使用草稿方式创建
+            CarSeriesEntity carSeries = carSeriesCommandService.createCarSeriesDraft(
                     new SeriesCode(seriesCode),
                     new Brand(brand),
                     seriesName,
-                    requestDTO.getDescription());
-            log.info("创建车系成功 seriesId={}, seriesCode={}, seriesName={}, brand={}, creator={}",
-                    carSeries.getId(), seriesCode, seriesName, brand, creator);
-            CarSeriesVO carSeriesVO = convertToCarSeriesVO(carSeries);
+                    requestDTO.getDescription(),
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId());
+            log.info("创建车系草稿成功 seriesCode={}, seriesName={}, brand={}, creator={}",
+                    seriesCode, seriesName, brand, creator);
 
-            return Response.<CarSeriesVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(carSeriesVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建车系失败 seriesCode={}, seriesName={}, brand={}, creator={}",
-                    seriesCode, seriesName, brand, creator, e);
-
-            return Response.<CarSeriesVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建车系异常 seriesCode={}, seriesName={}, brand={}, creator={}",
-                    seriesCode, seriesName, brand, creator, e);
-
-            return Response.<CarSeriesVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return toVOConverter.convertToCarSeriesVO(carSeries);
+        }, "创建车系 seriesCode=" + seriesCode);
     }
 
-    @RequestMapping(value = "create_model", method = RequestMethod.POST)
+    @RequestMapping(value = "create_model", method = RequestMethod.POST, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Override
     public Response<CarModelVO> createModel(@ModelAttribute @Valid CarModelCreateRequestDTO requestDTO) {
         Long seriesId = requestDTO.getSeriesId();
         String modelCode = requestDTO.getModelCode();
         String modelName = requestDTO.getModelName();
         String powerType = requestDTO.getPowerType();
-        try {
-            log.info("创建车型 seriesId={}, modelCode={}, modelName={}, powerType={}, creator={}",
-                    seriesId, modelCode, modelName, powerType, requestDTO.getCreator());
+        String creator = CurrentUserContext.username();
+        log.info("创建车型 seriesId={}, modelCode={}, modelName={}, powerType={}, creator={}",
+                seriesId, modelCode, modelName, powerType, creator);
+
+        return ControllerHelper.execute(() -> {
             CarSeriesEntity seriesEntity = carSeriesQueryService.getById(new SeriesId(seriesId));
             if (seriesEntity == null) {
                 throw new AppException("指定的车系不存在");
             }
-            CarModelEntity carModel = carModelCommandService.createCarModel(
+            // 使用草稿方式创建
+            CarModelEntity carModel = carModelCommandService.createCarModelDraft(
+                    requestDTO.getBizId(),
                     new ModelCode(modelCode),
                     new Brand(requestDTO.getBrand()),
                     PowerType.fromCode(powerType),
                     new SeriesId(seriesId),
                     modelName,
-                    null,
-                    requestDTO.getDescription()
+                    requestDTO.getIconFile(),
+                    requestDTO.getDescription(),
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId()
             );
-            log.info("创建车型成功 modelId={}, modelCode={}, modelName={}, powerType={}, creator={}",
-                    carModel.getId(), modelCode, modelName, powerType, requestDTO.getCreator());
-            CarModelVO carModelVO = convertToCarModelVO(carModel);
+            log.info("创建车型草稿成功 modelCode={}, modelName={}, powerType={}, creator={}",
+                    modelCode, modelName, powerType, creator);
 
-            return Response.<CarModelVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(carModelVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建车型失败 seriesId={}, modelCode={}, modelName={}, powerType={}, creator={}",
-                    seriesId, modelCode, modelName, powerType, requestDTO.getCreator(), e);
+            return toVOConverter.convertToCarModelVO(carModel);
+        }, "创建车型 modelCode=" + modelCode);
+    }
 
-            return Response.<CarModelVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建车型异常 seriesId={}, modelCode={}, modelName={}, powerType={}, creator={}",
-                    seriesId, modelCode, modelName, powerType, requestDTO.getCreator(), e);
+    @RequestMapping(value = "update_series", method = RequestMethod.POST)
+    @Override
+    public Response<CarSeriesVO> updateSeries(@RequestBody @Valid CarSeriesUpdateRequestDTO requestDTO) {
+        Long seriesId = requestDTO.getSeriesId();
+        String seriesCode = requestDTO.getSeriesCode();
+        String brand = requestDTO.getBrand();
+        String seriesName = requestDTO.getSeriesName();
+        String description = requestDTO.getDescription();
+        log.info("更新车系 seriesId={}", seriesId);
 
-            return Response.<CarModelVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+        return ControllerHelper.execute(() -> {
+            // 使用草稿方式更新
+            CarSeriesEntity carSeriesEntity = carSeriesCommandService.updateCarSeriesWithDraft(
+                    new SeriesId(seriesId),
+                    new SeriesCode(seriesCode),
+                    new Brand(brand),
+                    seriesName,
+                    description,
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId()
+            );
+            CarSeriesVO carSeriesVO = toVOConverter.convertToCarSeriesVO(carSeriesEntity);
+            log.info("更新车系草稿成功 seriesId={}", requestDTO.getSeriesId());
+
+            return carSeriesVO;
+        }, "更新车系 seriesId=" + requestDTO.getSeriesId());
+    }
+
+    @RequestMapping(value = "update_model", method = RequestMethod.POST)
+    @Override
+    public Response<CarModelVO> updateModel(@ModelAttribute @Valid CarModelUpdateRequestDTO requestDTO) {
+        log.info("更新车型 modelId={}", requestDTO.getModelId());
+
+        return ControllerHelper.execute(() -> {
+            CarModelEntity carModelEntity = carModelQueryService.getById(new ModelId(requestDTO.getModelId()));
+            if (carModelEntity == null) {
+                throw new AppException("车型不存在");
+            }
+            carModelEntity.update(
+                    requestDTO.getModelCode(),
+                    requestDTO.getModelName(),
+                    requestDTO.getPowerType(),
+                    requestDTO.getStatus(),
+                    requestDTO.getDescription()
+                    , requestDTO.getBizId());
+            // 使用草稿方式更新
+            carModelCommandService.updateCarModelWithDraft(
+                    carModelEntity,
+                    requestDTO.getIconFile(),
+                    CurrentUserContext.sessionId(),
+                    CurrentUserContext.scopeId());
+            CarModelVO carModelVO = toVOConverter.convertToCarModelVO(carModelEntity);
+            log.info("更新车型草稿成功 modelId={}", requestDTO.getModelId());
+
+            return carModelVO;
+        }, "更新车型 modelId=" + requestDTO.getModelId());
     }
 
     @RequestMapping(value = "query_all_series", method = RequestMethod.GET)
     @Override
     public Response<List<CarSeriesVO>> queryAllSeries() {
-        try {
-            log.info("查询所有车系");
+        log.info("查询所有车系");
+
+        return ControllerHelper.execute(() -> {
             List<CarSeriesEntity> seriesEntities = carSeriesQueryService.getAll();
-            List<CarSeriesVO> seriesVOs = seriesEntities.stream()
-                    .map(this::convertToCarSeriesVO)
+            // 合并草稿
+            List<CarSeriesEntity> mergedSeries = carSeriesDraftMerge.mergeList(seriesEntities);
+            List<CarSeriesVO> seriesVOs = mergedSeries.stream()
+                    .map(toVOConverter::convertToCarSeriesVO)
                     .collect(Collectors.toList());
             log.info("查询所有车系成功 resultSize={}", seriesVOs.size());
-            return Response.<List<CarSeriesVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(seriesVOs)
-                    .build();
-        } catch (AppException e) {
-            log.error("查询所有车系失败", e);
 
-            return Response.<List<CarSeriesVO>>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("查询所有车系异常", e);
+            return seriesVOs;
+        }, "查询所有车系");
+    }
 
-            return Response.<List<CarSeriesVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
+    @RequestMapping(value = "query_series_page", method = RequestMethod.POST)
+    @Override
+    public Response<CarSeriesPageVO> querySeriesPage(@RequestBody CarSeriesQueryRequestDTO requestDTO) {
+        int pageNo = requestDTO.getPageNo() != null ? requestDTO.getPageNo() : 1;
+        int pageSize = requestDTO.getPageSize() != null ? requestDTO.getPageSize() : 10;
+        String code = requestDTO.getCode();
+        String band = requestDTO.getBrand();
+        log.info("分页查询车系 pageNo={}, pageSize={}", pageNo, pageSize);
+
+        return ControllerHelper.execute(() -> {
+            CarSeriesPage carSeriesPage = carSeriesQueryService.queryPage(
+                    code != null ? new SeriesCode(code) : null,
+                    band != null ? new Brand(band) : null,
+                    requestDTO.getNameKeyword(),
+                    requestDTO.getDescriptionKeyword(),
+                    pageNo,
+                    pageSize);
+            List<CarSeriesEntity> mergedSeries = carSeriesDraftMerge.mergeList(carSeriesPage.getSeries());
+
+            List<CarSeriesVO> seriesVOs = mergedSeries.stream()
+                    .map(toVOConverter::convertToCarSeriesVO)
+                    .collect(Collectors.toList());
+
+            log.info("分页查询车系成功 pageNo={}, pageSize={}, total={}", pageNo, pageSize, carSeriesPage.getTotal());
+            return CarSeriesPageVO.builder()
+                    .pageNo(pageNo)
+                    .pageSize(pageSize)
+                    .total(carSeriesPage.getTotal())
+                    .totalPages(carSeriesPage.getTotalPages())
+                    .series(seriesVOs)
                     .build();
-        }
+        }, "分页查询车系");
     }
 
     @RequestMapping(value = "model/query_all_models", method = RequestMethod.GET)
     @Override
     public Response<List<CarModelVO>> queryAllModels() {
-        try {
-            log.info("查询所有车型");
+        log.info("查询所有车型");
+
+        return ControllerHelper.execute(() -> {
             List<CarModelEntity> modelEntities = carModelQueryService.getAll();
-            List<CarModelVO> modelVOs = modelEntities.stream()
-                    .map(this::convertToCarModelVO)
+            // 合并草稿
+            List<CarModelEntity> mergedModels = carModelDraftMerge.mergeList(modelEntities);
+            List<CarModelVO> modelVOs = mergedModels.stream()
+                    .map(toVOConverter::convertToCarModelVO)
                     .collect(Collectors.toList());
             log.info("查询所有车型成功 resultSize={}", modelVOs.size());
 
-            return Response.<List<CarModelVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(modelVOs)
-                    .build();
-        } catch (AppException e) {
-            log.error("查询所有车型失败", e);
+            return modelVOs;
+        }, "查询所有车型");
+    }
 
-            return Response.<List<CarModelVO>>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("查询所有车型异常", e);
+    @RequestMapping(value = "model/query_model_page", method = RequestMethod.POST)
+    @Override
+    public Response<CarModelPageVO> queryModelPage(@RequestBody @Valid CarModelQueryRequestDTO requestDTO) {
+        int pageNo = requestDTO.getPageNo() != null ? requestDTO.getPageNo() : 1;
+        int pageSize = requestDTO.getPageSize() != null ? requestDTO.getPageSize() : 10;
+        log.info("分页查询车型 pageNo={}, pageSize={}, seriesId={}",
+                pageNo, pageSize, requestDTO.getSeriesId());
 
-            return Response.<List<CarModelVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
+        return ControllerHelper.execute(() -> {
+            CarModelPage carModelPage = carModelQueryService.queryPage(
+                    new SeriesId(requestDTO.getSeriesId()),
+                    requestDTO.getCode(),
+                    requestDTO.getNameKeyword(),
+                    requestDTO.getDescriptionKeyword(),
+                    requestDTO.getBrand(),
+                    requestDTO.getPowerType(),
+                    requestDTO.getStatus(),
+                    pageNo,
+                    pageSize);
+            // 合并草稿
+            List<CarModelEntity> mergedModels = carModelDraftMerge.mergeList(carModelPage.getModels());
+            List<CarModelVO> modelVOs = mergedModels.stream()
+                    .map(toVOConverter::convertToCarModelVO)
+                    .collect(Collectors.toList());
+            log.info("分页查询车型成功 pageNo={}, pageSize={}, total={}", pageNo, pageSize, carModelPage.getTotal());
+
+            return CarModelPageVO.builder()
+                    .pageNo(pageNo)
+                    .pageSize(pageSize)
+                    .total(carModelPage.getTotal())
+                    .totalPages(carModelPage.getTotalPages())
+                    .models(modelVOs)
                     .build();
-        }
+        }, "分页查询车型");
     }
 
     @RequestMapping(value = "model/query_models_by_series_id", method = RequestMethod.GET)
     @Override
     public Response<List<CarModelVO>> queryModelsBySeriesId(Long seriesId) {
-        try {
+        log.info("根据车系ID查询车型，seriesId: {}", seriesId);
+
+        return ControllerHelper.execute(() -> {
             if (seriesId == null || seriesId <= 0) {
                 throw new AppException("车系ID不能为空或小于等于0");
             }
-            log.info("根据车系ID查询车型，seriesId: {}", seriesId);
             List<CarModelEntity> modelEntities = carModelQueryService.getBySeriesId(new SeriesId(seriesId));
-            List<CarModelVO> modelVOs = modelEntities.stream()
-                    .map(this::convertToCarModelVO)
+            List<CarModelEntity> mergedModelEntities = carModelDraftMerge.mergeList(modelEntities);
+            List<CarModelVO> modelVOs = mergedModelEntities.stream()
+                    .map(toVOConverter::convertToCarModelVO)
                     .collect(Collectors.toList());
             log.info("根据车系ID查询车型成功 seriesId={}, resultSize={}", seriesId, modelVOs.size());
 
-            return Response.<List<CarModelVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(modelVOs)
-                    .build();
-        } catch (AppException e) {
-            log.error("根据车系ID查询车型失败 seriesId={}", seriesId, e);
-            return Response.<List<CarModelVO>>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("根据车系ID查询车型异常 seriesId={}", seriesId, e);
-            return Response.<List<CarModelVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return modelVOs;
+        }, "根据车系ID查询车型 seriesId=" + seriesId);
     }
 
-    /**
-     * 转换车系实体为VO
-     */
-    private CarSeriesVO convertToCarSeriesVO(CarSeriesEntity entity) {
-        return CarSeriesVO.builder()
-                .seriesId(entity.getId().getId())
-                .seriesCode(entity.getSeriesCode().getCode())
-                .brand(entity.getBrand().getName())
-                .seriesName(entity.getSeriesName())
-                .description(entity.getDescription())
-                .build();
+    @RequestMapping(value = "series/query_draft", method = RequestMethod.POST)
+    @Override
+    public Response<CarSeriesDraftPageVO> queryCarSeriesDraft(@RequestBody EditDraftQueryRequestDTO requestDTO) {
+        return DraftQueryHelper.queryDraftWithCustomPageVO(
+                requestDTO,
+                editDraftService,
+                toVOConverter::convertToCarSeriesDraftVO,
+                (draftVOs, total, pageNo, pageSize, totalPages) ->
+                        CarSeriesDraftPageVO.builder()
+                                .carSeriesDrafts(draftVOs)
+                                .total(total)
+                                .pageNo(pageNo)
+                                .pageSize(pageSize)
+                                .totalPages(totalPages)
+                                .build(),
+                "工时模板"
+        );
     }
 
-    /**
-     * 转换车型实体为VO
-     */
-    private CarModelVO convertToCarModelVO(CarModelEntity entity) {
-        // 获取车系信息
-        CarSeriesEntity seriesEntity;
-        CarModelVO carModelVO = CarModelVO.builder()
-                .modelId(entity.getId().getId())
-                .modelCode(entity.getModelCode().getCode())
-                .modelName(entity.getModelName())
-                .powerTypeCode(entity.getPowerType().getCode())
-                .powerTypeDesc(entity.getPowerType().getInfo())
-                .statusCode(entity.getStatus().getCode())
-                .statusDesc(entity.getStatus().getInfo())
-                .seriesId(entity.getSeriesId().getId())
-                .iconPath(entity.getIconPath())
-                .description(entity.getDescription())
-                .build();
-        try {
-            seriesEntity = carSeriesQueryService.getById(entity.getSeriesId());
-            if (seriesEntity != null) {
-                carModelVO.setBrand(seriesEntity.getBrand().getName());
-                carModelVO.setSeriesName(seriesEntity.getSeriesName());
-            }
-        } catch (Exception e) {
-            log.warn("获取车系信息失败，seriesId: {}", entity.getSeriesId().getId(), e);
-        }
+    @RequestMapping(value = "model/query_draft", method = RequestMethod.POST)
+    @Override
+    public Response<CarModelDraftPageVO> queryCarModelDraft(@RequestBody EditDraftQueryRequestDTO requestDTO) {
+        return DraftQueryHelper.queryDraftWithCustomPageVO(
+                requestDTO,
+                editDraftService,
+                toVOConverter::convertToCarModeDraftVO,
+                (draftVOs, total, pageNo, pageSize, totalPages) ->
+                        CarModelDraftPageVO.builder()
+                                .carModelDrafts(draftVOs)
+                                .total(total)
+                                .pageNo(pageNo)
+                                .pageSize(pageSize)
+                                .totalPages(totalPages)
+                                .build(),
+                "工时模板"
+        );
+    }
 
-        return carModelVO;
+    @RequestMapping(value = "delete_series", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> deleteSeries(@RequestParam Long seriesId) {
+        log.info("删除车系 seriesId={}", seriesId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
+            boolean result = carSeriesCommandService.deleteCarSeries(new SeriesId(seriesId));
+            log.info("删除车系成功 seriesId={}", seriesId);
+            return result;
+        }, "删除车系 seriesId=" + seriesId, false);
+    }
+
+    @RequestMapping(value = "model/delete_model", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> deleteModel(@RequestParam Long modelId) {
+        log.info("删除车型 modelId={}", modelId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
+            // 使用草稿方式删除
+            boolean result = carModelCommandService.deleteCarModelWithDraft(new ModelId(modelId));
+            log.info("删除车型草稿成功 modelId={}", modelId);
+            return result;
+        }, "删除车型 modelId=" + modelId, false);
     }
 
 }

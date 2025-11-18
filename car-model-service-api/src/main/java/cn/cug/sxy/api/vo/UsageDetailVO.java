@@ -22,6 +22,10 @@ import java.util.List;
 public class UsageDetailVO implements Serializable {
 
     /**
+     * 用法基础信息
+     */
+    private UsageBaseVO usage;
+    /**
      * 配置组合列表
      */
     private List<CombinationDetail> combinations;

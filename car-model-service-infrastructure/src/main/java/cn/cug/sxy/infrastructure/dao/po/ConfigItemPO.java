@@ -1,23 +1,27 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
 /**
  * @version 1.0
  * @Date 2025/8/5 18:32
- * @Description 配置项PO
+ * @Description 配置项持久化对象
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class ConfigItemPO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class ConfigItemPO extends BasePO {
 
-    /**
-     * 主键ID
-     */
-    private Long id;
     /**
      * 配置类别ID
      */
@@ -34,21 +38,5 @@ public class ConfigItemPO {
      * 配置值
      */
     private String itemValue;
-    /**
-     * 状态
-     */
-    private String status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

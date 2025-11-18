@@ -4,6 +4,7 @@ import cn.cug.sxy.domain.usage.model.entity.UsageEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,28 +18,22 @@ import java.util.Optional;
 public interface IUsageRepository {
 
     /**
-     * 保存用法
-     * <p>
-     * 如果实体没有ID，则执行插入操作
-     * 如果实体有ID，则执行更新操作
-     *
-     * @param usage 用法实体
-     * @return 保存后的用法实体（包含生成的ID）
-     */
-    UsageEntity save(UsageEntity usage);
-
-    /**
-     * 保存用法实体（包含文件处理）
-     * <p>
-     * 在基础设施层处理文件上传，然后保存用法实体
-     * 这样领域层不需要关心文件存储的具体实现
+     * 保存用法实体
      *
      * @param usage            用法实体
      * @param explodedViewFile 爆炸图文件（可选）
-     * @param groupId          系统分组ID（用于生成文件路径）
      * @return 保存后的用法实体（包含生成的ID和文件URL）
      */
-    UsageEntity save(UsageEntity usage, MultipartFile explodedViewFile, Long groupId);
+    UsageEntity save(UsageEntity usage, MultipartFile explodedViewFile);
+
+    /**
+     * 更新用法实体
+     *
+     * @param usage            用法实体
+     * @param explodedViewFile 爆炸图文件（可选）
+     * @return 更新后的用法实体（包含生成的ID和文件URL）
+     */
+    UsageEntity update(UsageEntity usage, MultipartFile explodedViewFile);
 
     /**
      * 根据ID查找用法
@@ -84,5 +79,13 @@ public interface IUsageRepository {
      * @return 是否删除成功
      */
     boolean deleteById(UsageId usageId);
+
+     /**
+      * 更新用法状态
+      *
+      * @param usage 用法实体
+      * @return 更新影响的行数
+      */
+    int updateStatus(UsageEntity usage);
 
 }

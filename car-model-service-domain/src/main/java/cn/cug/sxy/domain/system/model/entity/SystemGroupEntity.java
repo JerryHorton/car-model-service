@@ -3,8 +3,10 @@ package cn.cug.sxy.domain.system.model.entity;
 import cn.cug.sxy.domain.system.model.valobj.CategoryId;
 import cn.cug.sxy.domain.system.model.valobj.GroupCode;
 import cn.cug.sxy.domain.system.model.valobj.GroupId;
-import cn.cug.sxy.domain.system.model.valobj.GroupStatus;
+import cn.cug.sxy.types.common.BaseEntity;
+import cn.cug.sxy.types.enums.Status;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
@@ -15,11 +17,12 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SystemGroupEntity {
+public class SystemGroupEntity extends BaseEntity {
 
     /**
      * 系统分组ID
@@ -48,11 +51,15 @@ public class SystemGroupEntity {
     /**
      * 状态：启用、禁用、删除
      */
-    private GroupStatus status;
+    private Status status;
     /**
      * 创建人
      */
     private String creator;
+    /**
+     * 当前编辑人
+     */
+    private String currentEditor;
     /**
      * 创建时间
      */
@@ -70,7 +77,7 @@ public class SystemGroupEntity {
                 .groupName(groupName)
                 .groupNameEn(groupNameEn)
                 .sortOrder(sortOrder != null ? sortOrder : 0)
-                .status(GroupStatus.ENABLED)
+                .status(Status.ENABLED)
                 .creator(creator)
                 .createdTime(LocalDateTime.now())
                 .updatedTime(LocalDateTime.now())
@@ -93,18 +100,23 @@ public class SystemGroupEntity {
         this.updatedTime = LocalDateTime.now();
     }
 
-    public void updateStatus(GroupStatus status) {
+    public void updateStatus(Status status) {
         this.status = status;
         this.updatedTime = LocalDateTime.now();
     }
 
     public void disable() {
-        this.status = GroupStatus.DISABLED;
+        this.status = Status.DISABLED;
         this.updatedTime = LocalDateTime.now();
     }
 
     public void enable() {
-        this.status = GroupStatus.ENABLED;
+        this.status = Status.ENABLED;
+        this.updatedTime = LocalDateTime.now();
+    }
+
+    public void delete() {
+        this.status = Status.DELETED;
         this.updatedTime = LocalDateTime.now();
     }
 

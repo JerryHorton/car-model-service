@@ -1,10 +1,8 @@
 package cn.cug.sxy.test;
 
-import cn.cug.sxy.api.ICarSeriesModelService;
 import cn.cug.sxy.api.IStructureInstanceService;
 import cn.cug.sxy.api.dto.InstanceQueryRequestDTO;
 import cn.cug.sxy.api.response.Response;
-import cn.cug.sxy.api.vo.CarModelVO;
 import cn.cug.sxy.api.vo.InstanceBasePageVO;
 import com.alibaba.fastjson2.JSON;
 import io.minio.GetPresignedObjectUrlArgs;
@@ -22,7 +20,6 @@ import org.springframework.test.context.junit4.SpringRunner;
 import java.io.IOException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j

@@ -10,13 +10,13 @@ import cn.cug.sxy.domain.structure.model.entity.StructureInstanceEntity;
 import cn.cug.sxy.domain.structure.model.entity.StructureInstanceNodeEntity;
 import cn.cug.sxy.domain.structure.model.valobj.*;
 import cn.cug.sxy.domain.structure.service.IInstanceService;
+import cn.cug.sxy.trigger.http.util.ControllerHelper;
 import cn.cug.sxy.types.enums.ResponseCode;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.types.exception.AppException;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.dubbo.config.annotation.DubboService;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -34,7 +34,6 @@ import java.util.stream.Collectors;
 @RestController
 @CrossOrigin("*")
 @RequestMapping("/api/v1/structure/instance/")
-@DubboService(version = "1.0")
 public class StructureInstanceController implements IStructureInstanceService {
 
     private final IInstanceService instanceService;
@@ -54,9 +53,10 @@ public class StructureInstanceController implements IStructureInstanceService {
         Long templateId = requestDTO.getTemplateId();
         String version = requestDTO.getVersion();
         String creator = requestDTO.getCreator();
-        try {
-            log.info("创建车型结构树实例 instanceCode={}, instanceName={}, instanceDesc={}, seriesId={}, modelId={}, templateId={}, version={}, creator={}",
-                    instanceCode, instanceName, instanceDesc, seriesId, modelId, templateId, version, creator);
+        log.info("创建车型结构树实例 instanceCode={}, instanceName={}, instanceDesc={}, seriesId={}, modelId={}, templateId={}, version={}, creator={}",
+                instanceCode, instanceName, instanceDesc, seriesId, modelId, templateId, version, creator);
+
+        return ControllerHelper.execute(() -> {
             // 1.创建实例
             StructureInstanceEntity instance = instanceService.createInstanceFromTemplate(
                     new InstanceCode(instanceCode),
@@ -72,59 +72,20 @@ public class StructureInstanceController implements IStructureInstanceService {
             InstanceDetailVO detailVO = getInstanceDetailVO(instance.getId());
             log.info("创建车型结构树实例成功 instanceCode={}, instanceName={}, instanceDesc={}, seriesId={}, modelId={}, templateId={}, version={}, creator={}",
                     instanceCode, instanceName, instanceDesc, seriesId, modelId, templateId, version, creator);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(detailVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建车型结构树实例失败 instanceCode={}, instanceName={}, instanceDesc={}, seriesId={}, modelId={}, templateId={}, version={}, creator={}",
-                    instanceCode, instanceName, instanceDesc, seriesId, modelId, templateId, version, creator, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建车型结构树实例异常 instanceCode={}, instanceName={}, instanceDesc={}, seriesId={}, modelId={}, templateId={}, version={}, creator={}",
-                    instanceCode, instanceName, instanceDesc, seriesId, modelId, templateId, version, creator, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return detailVO;
+        }, "创建车型结构树实例 instanceCode=" + instanceCode);
     }
 
     @RequestMapping(value = "get_instance_detail", method = RequestMethod.GET)
     @Override
     public Response<InstanceDetailVO> getInstanceDetail(@RequestParam Long instanceId) {
-        try {
-            log.info("获取车型结构树实例详情 instanceId={}", instanceId);
+        log.info("获取车型结构树实例详情 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
             InstanceDetailVO detailVO = getInstanceDetailVO(new InstanceId(instanceId));
             log.info("获取车型结构树实例详情成功 instanceId={}", instanceId);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(detailVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("获取车型结构树实例详情失败 instanceId={}", instanceId, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("获取车型结构树实例详情异常 instanceId={}", instanceId, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return detailVO;
+        }, "获取车型结构树实例详情 instanceId=" + instanceId);
     }
 
     @RequestMapping(value = "query_instances", method = RequestMethod.POST)
@@ -137,9 +98,10 @@ public class StructureInstanceController implements IStructureInstanceService {
         Long modelId = requestDTO.getModelId();
         Integer pageNo = requestDTO.getPageNo();
         Integer pageSize = requestDTO.getPageSize();
-        try {
-            log.info("查询车型结构树实例列表 instanceCode={}, nameKeyword={}, status={}, seriesId={}, modelId={}, pageNo={}, pageSize={}",
-                    instanceCode, nameKeyword, status, seriesId, modelId, pageNo, pageSize);
+        log.info("查询车型结构树实例列表 instanceCode={}, nameKeyword={}, status={}, seriesId={}, modelId={}, pageNo={}, pageSize={}",
+                instanceCode, nameKeyword, status, seriesId, modelId, pageNo, pageSize);
+
+        return ControllerHelper.execute(() -> {
             StructureInstancePageVO instancePage = instanceService.findInstances(
                     StringUtils.isBlank(instanceCode) ? null : new InstanceCode(instanceCode),
                     StringUtils.isBlank(nameKeyword) ? null : nameKeyword,
@@ -151,36 +113,16 @@ public class StructureInstanceController implements IStructureInstanceService {
             log.info("查询车型结构树实例列表成功 instanceCode={}, nameKeyword={}, status={}, seriesId={}, modelId={}, pageNo={}, pageSize={},total={}",
                     instanceCode, nameKeyword, status, seriesId, modelId, pageNo, pageSize, instancePage.getTotal());
 
-            return Response.<InstanceBasePageVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(InstanceBasePageVO.builder()
-                            .pageNo(instancePage.getCurrentPage())
-                            .pageSize(pageSize)
-                            .total(instancePage.getTotal())
-                            .totalPages(instancePage.getTotalPages())
-                            .instances(instancePage.getInstances().stream()
-                                    .map(this::convertToInstanceBaseVO)
-                                    .collect(Collectors.toList()))
-                            .build())
+            return InstanceBasePageVO.builder()
+                    .pageNo(instancePage.getCurrentPage())
+                    .pageSize(pageSize)
+                    .total(instancePage.getTotal())
+                    .totalPages(instancePage.getTotalPages())
+                    .instances(instancePage.getInstances().stream()
+                            .map(this::convertToInstanceBaseVO)
+                            .collect(Collectors.toList()))
                     .build();
-        } catch (AppException e) {
-            log.error("查询车型结构树实例列表失败 instanceCode={}, nameKeyword={}, status={}, seriesId={}, modelId={}, pageNo={}, pageSize={}",
-                    instanceCode, nameKeyword, status, seriesId, modelId, pageNo, pageSize, e);
-
-            return Response.<InstanceBasePageVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("查询车型结构树实例列表异常 instanceCode={}, nameKeyword={}, status={}, seriesId={}, modelId={}, pageNo={}, pageSize={}",
-                    instanceCode, nameKeyword, status, seriesId, modelId, pageNo, pageSize, e);
-
-            return Response.<InstanceBasePageVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+        }, "查询车型结构树实例列表");
     }
 
     @RequestMapping(value = "create_new_version", method = RequestMethod.POST)
@@ -190,9 +132,10 @@ public class StructureInstanceController implements IStructureInstanceService {
         String newVersion = requestDTO.getNewVersion();
         String instanceDesc = requestDTO.getInstanceDesc();
         String creator = requestDTO.getCreator();
-        try {
-            log.info("创建车型结构树实例新版本 instanceId={}, newVersion={}, instanceDesc={}, creator={}",
-                    instanceId, newVersion, instanceDesc, creator);
+        log.info("创建车型结构树实例新版本 instanceId={}, newVersion={}, instanceDesc={}, creator={}",
+                instanceId, newVersion, instanceDesc, creator);
+
+        return ControllerHelper.execute(() -> {
             StructureInstanceEntity newInstance = instanceService.createNewVersionWithNodes(
                     new InstanceId(instanceId),
                     newVersion,
@@ -201,28 +144,8 @@ public class StructureInstanceController implements IStructureInstanceService {
             InstanceDetailVO instanceDetailVO = getInstanceDetailVO(newInstance.getId());
             log.info("创建车型结构树实例新版本成功 instanceId={}, newVersion={}, instanceDesc={}, creator={}",
                     instanceId, newVersion, instanceDesc, creator);
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(instanceDetailVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("创建车型结构树实例新版本失败 instanceId={}, newVersion={}, instanceDesc={}, creator={}",
-                    instanceId, newVersion, instanceDesc, creator, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("创建车型结构树实例新版本异常 instanceId={}, newVersion={}, instanceDesc={}, creator={}",
-                    instanceId, newVersion, instanceDesc, creator, e);
-
-            return Response.<InstanceDetailVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return instanceDetailVO;
+        }, "创建车型结构树实例新版本 instanceId=" + instanceId);
     }
 
     @RequestMapping(value = "add_node", method = RequestMethod.POST)
@@ -230,8 +153,9 @@ public class StructureInstanceController implements IStructureInstanceService {
     public Response<InstanceNodeVO> addNode(@RequestBody @Valid InstanceAddNodeRequestDTO requestDTO) {
         Long instanceId = requestDTO.getInstanceId();
         String nodeName = requestDTO.getNodeName();
-        try {
-            log.info("添加车型结构树实例节点 instanceId={}, nodeName={}", instanceId, nodeName);
+        log.info("添加车型结构树实例节点 instanceId={}, nodeName={}", instanceId, nodeName);
+
+        return ControllerHelper.execute(() -> {
             StructureInstanceNodeEntity node = instanceService.addNode(
                     new InstanceId(instanceId),
                     requestDTO.getParentNodeId() == null ? null : new InstanceNodeId(requestDTO.getParentNodeId()),
@@ -245,29 +169,8 @@ public class StructureInstanceController implements IStructureInstanceService {
                     requestDTO.getCreator()
             );
             log.info("添加车型结构树实例节点成功 instanceId={}, nodeName={}", instanceId, nodeName);
-            InstanceNodeVO instanceNodeVO = convertToNodeVO(node);
-
-            return Response.<InstanceNodeVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(instanceNodeVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("添加车型结构树实例节点失败 instanceId={}, nodeName={}", instanceId, nodeName, e);
-
-            return Response.<InstanceNodeVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("添加车型结构树实例节点异常 instanceId={}, nodeName={}", instanceId, nodeName, e);
-
-            return Response.<InstanceNodeVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
-
+            return convertToNodeVO(node);
+        }, "添加车型结构树实例节点 instanceId=" + instanceId);
     }
 
     @RequestMapping(value = "move_node", method = RequestMethod.POST)
@@ -276,9 +179,10 @@ public class StructureInstanceController implements IStructureInstanceService {
         Long nodeId = requestDTO.getNodeId();
         Long newParentId = requestDTO.getNewParentId();
         Integer sortOrder = requestDTO.getSortOrder();
-        try {
-            log.info("移动车型结构树实例节点 nodeId={}, newParentId={}, sortOrder={}",
-                    requestDTO.getNodeId(), newParentId, sortOrder);
+        log.info("移动车型结构树实例节点 nodeId={}, newParentId={}, sortOrder={}",
+                requestDTO.getNodeId(), newParentId, sortOrder);
+
+        return ControllerHelper.executeWithFailureData(() -> {
             boolean success = instanceService.moveNode(
                     new InstanceNodeId(nodeId),
                     newParentId == null ? null : new InstanceNodeId(newParentId),
@@ -286,104 +190,47 @@ public class StructureInstanceController implements IStructureInstanceService {
             );
             log.info("移动车型结构树实例节点成功 nodeId={}, newParentId={}, sortOrder={}, success={}",
                     nodeId, newParentId, sortOrder, success);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(success)
-                    .build();
-        } catch (AppException e) {
-            log.error("移动车型结构树实例节点失败 nodeId={}, newParentId={}, sortOrder={}",
-                    nodeId, newParentId, sortOrder, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(false)
-                    .build();
-        } catch (Exception e) {
-            log.error("移动车型结构树实例节点异常 nodeId={}, newParentId={}, sortOrder={}",
-                    nodeId, newParentId, sortOrder, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(false)
-                    .build();
-        }
+            return success;
+        }, "移动车型结构树实例节点 nodeId=" + nodeId, false);
     }
 
     @RequestMapping(value = "query_child_node", method = RequestMethod.GET)
     @Override
     public Response<List<InstanceNodeVO>> queryChildNode(@RequestParam Long parentId) {
-        try {
-            log.info("查询车型结构树实例节点子节点 parentId={}", parentId);
+        log.info("查询车型结构树实例节点子节点 parentId={}", parentId);
+
+        return ControllerHelper.execute(() -> {
             if (parentId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
             List<StructureInstanceNodeEntity> childNodes = instanceService.findChildNodes(new InstanceNodeId(parentId));
             List<InstanceNodeVO> instanceNodeVOS = childNodes.stream().map(this::convertToNodeVO).toList();
             log.info("查询车型结构树实例节点子节点成功 parentId={}", parentId);
-            return Response.<List<InstanceNodeVO>>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(instanceNodeVOS)
-                    .build();
-        } catch (AppException e) {
-            log.error("查询车型结构树实例节点子节点失败 parentId={}", parentId, e);
-
-            return Response.<List<InstanceNodeVO>>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("查询车型结构树实例节点子节点异常 parentId={}", parentId, e);
-
-            return Response.<List<InstanceNodeVO>>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return instanceNodeVOS;
+        }, "查询车型结构树实例节点子节点 parentId=" + parentId);
     }
 
     @RequestMapping(value = "delete_node", method = RequestMethod.POST)
     @Override
     public Response<Integer> deleteNode(@RequestParam Long nodeId) {
-        try {
-            log.info("删除车型结构树实例节点 nodeId={}", nodeId);
+        log.info("删除车型结构树实例节点 nodeId={}", nodeId);
+
+        return ControllerHelper.execute(() -> {
             if (nodeId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
             int count = instanceService.deleteNodeAndChildren(new InstanceNodeId(nodeId));
             log.info("删除车型结构树实例节点成功 nodeId={}, count={}", nodeId, count);
-
-            return Response.<Integer>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(count)
-                    .build();
-        } catch (AppException e) {
-            log.error("删除车型结构树实例节点失败 nodeId={}", nodeId, e);
-
-            return Response.<Integer>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("删除车型结构树实例节点异常 nodeId={}", nodeId, e);
-
-            return Response.<Integer>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return count;
+        }, "删除车型结构树实例节点 nodeId=" + nodeId);
     }
 
     @RequestMapping(value = "validate_structure", method = RequestMethod.POST)
     @Override
     public Response<InstanceValidateResultVO> validateStructure(@RequestParam Long instanceId) {
-        try {
-            log.info("校验车型结构树实例结构 instanceId={}", instanceId);
+        log.info("校验车型结构树实例结构 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
             if (instanceId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
@@ -396,27 +243,8 @@ public class StructureInstanceController implements IStructureInstanceService {
                     .issues(issues)
                     .build();
             log.info("校验车型结构树实例结构成功 instanceId={} valid={}", instanceId, valid);
-
-            return Response.<InstanceValidateResultVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(validateResultVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("校验车型结构树实例结构失败 instanceId={}", instanceId, e);
-
-            return Response.<InstanceValidateResultVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .build();
-        } catch (Exception e) {
-            log.error("校验车型结构树实例结构异常 instanceId={}", instanceId, e);
-
-            return Response.<InstanceValidateResultVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .build();
-        }
+            return validateResultVO;
+        }, "校验车型结构树实例结构 instanceId=" + instanceId);
     }
 
     @RequestMapping(value = "publish_instance", method = RequestMethod.POST)
@@ -424,144 +252,66 @@ public class StructureInstanceController implements IStructureInstanceService {
     public Response<Boolean> publishInstance(@RequestBody @Valid InstancePublishRequestDTO requestDTO) {
         Long instanceId = requestDTO.getInstanceId();
         LocalDateTime effectiveTime = requestDTO.getEffectiveTime();
-        try {
-            log.info("发布车型结构树实例 instanceId={}, effectiveTime={}", instanceId, effectiveTime);
+        log.info("发布车型结构树实例 instanceId={}, effectiveTime={}", instanceId, effectiveTime);
+
+        return ControllerHelper.executeWithFailureData(() -> {
             boolean success = instanceService.publishInstance(new InstanceId(instanceId), effectiveTime);
             log.info("发布车型结构树实例成功 instanceId={}, effectiveTime={}, success={}", instanceId, effectiveTime, success);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(success)
-                    .build();
-        } catch (AppException e) {
-            log.error("发布车型结构树实例失败 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(false)
-                    .build();
-        } catch (Exception e) {
-            log.error("发布车型结构树实例异常 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(false)
-                    .build();
-        }
+            return success;
+        }, "发布车型结构树实例 instanceId=" + instanceId, false);
     }
 
     @RequestMapping(value = "unpublish_instance", method = RequestMethod.POST)
     @Override
     public Response<Boolean> unpublishInstance(@RequestParam Long instanceId) {
-        try {
+        log.info("取消发布车型结构树实例 instanceId={}", instanceId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
             if (instanceId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
-            log.info("取消发布车型结构树实例 instanceId={}", instanceId);
             boolean success = instanceService.unpublishInstance(new InstanceId(instanceId));
             log.info("取消发布车型结构树实例成功 instanceId={}, success={}", instanceId, success);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(success)
-                    .build();
-        } catch (AppException e) {
-            log.error("取消发布车型结构树实例失败 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(false)
-                    .build();
-        } catch (Exception e) {
-            log.error("取消发布车型结构树实例异常 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(false)
-                    .build();
-        }
+            return success;
+        }, "取消发布车型结构树实例 instanceId=" + instanceId, false);
     }
 
     @RequestMapping(value = "enable_instance", method = RequestMethod.POST)
     @Override
     public Response<Boolean> enableInstance(@RequestParam Long instanceId) {
-        try {
+        log.info("启用车型结构树实例 instanceId={}", instanceId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
             if (instanceId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
-            log.info("启用车型结构树实例 instanceId={}", instanceId);
             boolean success = instanceService.enableInstance(new InstanceId(instanceId));
             log.info("启用车型结构树实例成功 instanceId={}, success={}", instanceId, success);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(success)
-                    .build();
-        } catch (AppException e) {
-            log.error("启用车型结构树实例失败 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(false)
-                    .build();
-        } catch (Exception e) {
-            log.error("启用车型结构树实例异常 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(false)
-                    .build();
-        }
+            return success;
+        }, "启用车型结构树实例 instanceId=" + instanceId, false);
     }
 
     @RequestMapping(value = "disable_instance", method = RequestMethod.POST)
     @Override
     public Response<Boolean> disableInstance(@RequestParam Long instanceId) {
-        try {
+        log.info("禁用车型结构树实例 instanceId={}", instanceId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
             if (instanceId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
-            log.info("禁用车型结构树实例 instanceId={}", instanceId);
             boolean success = instanceService.disableInstance(new InstanceId(instanceId));
             log.info("禁用车型结构树实例成功 instanceId={}, success={}", instanceId, success);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(success)
-                    .build();
-        } catch (AppException e) {
-            log.error("禁用车型结构树实例失败 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(false)
-                    .build();
-        } catch (Exception e) {
-            log.error("禁用车型结构树实例异常 instanceId={}", instanceId, e);
-
-            return Response.<Boolean>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(false)
-                    .build();
-        }
+            return success;
+        }, "禁用车型结构树实例 instanceId=" + instanceId, false);
     }
 
     @RequestMapping(value = "compare_instances", method = RequestMethod.POST)
     @Override
     public Response<InstanceCompareResultVO> compareInstances(@RequestParam Long instanceId1, @RequestParam Long instanceId2) {
-        try {
+        log.info("比较车型结构树实例 instanceId1={}, instanceId2={}", instanceId1, instanceId2);
+
+        return ControllerHelper.execute(() -> {
             if (instanceId1 == null || instanceId2 == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
@@ -579,7 +329,9 @@ public class StructureInstanceController implements IStructureInstanceService {
             List<InstanceNodeDiffVO> addedVOs = convertToDiffVOs(added, "added");
             List<InstanceNodeDiffVO> removedVOs = convertToDiffVOs(removed, "removed");
             List<InstanceNodeDiffVO> modifiedVOs = convertToDiffVOs(modified, "modified");
-            InstanceCompareResultVO compareResultVO = InstanceCompareResultVO.builder()
+            log.info("比较车型结构树实例成功 instanceId1={}, instanceId2={}, added={}, removed={}, modified={}",
+                    instanceId1, instanceId2, addedVOs.size(), removedVOs.size(), modifiedVOs.size());
+            return InstanceCompareResultVO.builder()
                     .added(addedVOs)
                     .removed(removedVOs)
                     .modified(modifiedVOs)
@@ -587,29 +339,7 @@ public class StructureInstanceController implements IStructureInstanceService {
                     .totalRemoved(removedVOs.size())
                     .totalModified(modifiedVOs.size())
                     .build();
-
-            return Response.<InstanceCompareResultVO>builder()
-                    .code(ResponseCode.SUCCESS.getCode())
-                    .info(ResponseCode.SUCCESS.getInfo())
-                    .data(compareResultVO)
-                    .build();
-        } catch (AppException e) {
-            log.error("比较车型结构树实例失败 instanceId1={}, instanceId2={}", instanceId1, instanceId2, e);
-
-            return Response.<InstanceCompareResultVO>builder()
-                    .code(e.getCode())
-                    .info(e.getInfo())
-                    .data(null)
-                    .build();
-        } catch (Exception e) {
-            log.error("比较车型结构树实例异常 instanceId1={}, instanceId2={}", instanceId1, instanceId2, e);
-
-            return Response.<InstanceCompareResultVO>builder()
-                    .code(ResponseCode.UN_ERROR.getCode())
-                    .info(ResponseCode.UN_ERROR.getInfo())
-                    .data(null)
-                    .build();
-        }
+        }, "比较车型结构树实例 instanceId1=" + instanceId1);
     }
 
     /**

@@ -24,7 +24,7 @@ import java.time.LocalDateTime;
 public class UsageConfigCombinationDetailEntity {
 
     /**
-     * 明细ID
+     * 自增ID
      */
     private UsageConfigCombinationDetailId id;
     /**

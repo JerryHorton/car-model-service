@@ -85,4 +85,22 @@ public class ConfigQueryService implements IConfigQueryService {
         return configItemRepository.findByValueLikeOrNameLike(keyword);
     }
 
+    @Override
+    public ConfigCategoryEntity getCategoryById(ConfigCategoryId categoryId) {
+        if (categoryId == null) {
+            return null;
+        }
+        Optional<ConfigCategoryEntity> categoryOpt = configCategoryRepository.findById(categoryId);
+        return categoryOpt.orElse(null);
+    }
+
+    @Override
+    public ConfigItemEntity getItemById(ConfigItemId itemId) {
+        if (itemId == null) {
+            return null;
+        }
+        Optional<ConfigItemEntity> itemOpt = configItemRepository.findById(itemId);
+        return itemOpt.orElse(null);
+    }
+
 }

@@ -5,9 +5,9 @@ import cn.cug.sxy.domain.part.model.entity.PartBindHourResultEntity;
 import cn.cug.sxy.domain.part.model.valobj.PartCode;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
+import cn.cug.sxy.types.enums.Status;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 
 /**
@@ -64,13 +64,54 @@ public interface IPartCommandService {
     boolean deletePart(PartId partId);
 
     /**
+     * 创建备件草稿
+     *
+     * @param partCode  备件编码
+     * @param name      备件名称
+     * @param creator   创建人
+     * @param remark    备注
+
+     * @return 创建后的备件实体
+     */
+    PartEntity createPartDraft(PartCode partCode, String name, String creator, String remark);
+
+    /**
+     * 更新备件草稿
+     *
+     * @param partId    备件ID
+     * @param partName      备件名称
+     * @param status    状态
+     * @param remark    备注
+     * @return 更新后的备件实体
+     */
+    PartEntity updatePartWithDraft(PartId partId, String partName, Status status, String remark);
+
+    /**
+     * 清除备件的编辑人
+     *
+     * @param bizKey 备件ID
+     * @param editor 编辑人
+     * @return 影响行数
+     */
+    int clearEditor(Long bizKey, String editor);
+
+    /**
+     * 占用备件编辑锁
+     *
+     * @param partId 备件ID
+     * @param editor 编辑人
+     * @return 是否成功
+     */
+    boolean occupyAtomic(PartId partId, String editor);
+
+    /**
      * 批量绑定备件工时关系
      *
      * @param file Excel文件，包含备件编码和工时代码
      * @param creator 创建人
      * @return 绑定结果列表
      */
-    List<PartBindHourResultEntity> batchBindHours(MultipartFile file, String creator) throws IOException;
+    List<PartBindHourResultEntity> batchBindHours(MultipartFile file, String creator);
 
     /**
      * 解绑工时
@@ -88,12 +129,5 @@ public interface IPartCommandService {
      * @return 上传结果信息
      */
     String uploadTemplate(MultipartFile file);
-
-    /**
-     * 获取备件工时关联模板信息
-     *
-     * @return 模板信息
-     */
-    String getTemplateInfo();
 
 }

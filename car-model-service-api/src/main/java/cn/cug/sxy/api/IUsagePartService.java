@@ -70,13 +70,6 @@ public interface IUsagePartService {
     Response<String> uploadTemplate(MultipartFile file);
 
     /**
-     * 获取模板信息
-     *
-     * @return 模板信息
-     */
-    Response<String> getTemplateInfo();
-
-    /**
      * 下载模板
      *
      * @return 模板文件

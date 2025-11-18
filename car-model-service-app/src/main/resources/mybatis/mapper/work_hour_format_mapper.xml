@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.IWorkHourFormatDao">
+
+    <!-- 结果映射 -->
+    <resultMap id="WorkHourFormatResultMap" type="cn.cug.sxy.infrastructure.dao.po.WorkHourFormatPO">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="description" property="description"/>
+        <result column="type" property="type"/>
+        <result column="status" property="status"/>
+        <result column="creator" property="creator"/>
+        <result column="current_editor" property="currentEditor"/>
+        <result column="edit_status" property="editStatus"/>
+        <result column="created_time" property="createdTime"/>
+        <result column="updated_time" property="updatedTime"/>
+    </resultMap>
+
+    <!-- 基础字段 -->
+    <sql id="Base_Column_List">
+        id, code, description, type, status, creator, current_editor, edit_status, created_time, updated_time
+    </sql>
+
+    <!-- 插入工时模板记录 -->
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.WorkHourFormatPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO work_hour_format (code, description, type, status, creator, current_editor, edit_status,
+                                      created_time, updated_time)
+        VALUES (#{code}, #{description}, #{type}, #{status}, #{creator}, #{currentEditor}, #{editStatus}, NOW(), NOW())
+    </insert>
+
+    <!-- 更新工时模板记录 -->
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.WorkHourFormatPO">
+        UPDATE work_hour_format
+        <set>
+            <if test="code != null">
+                code = #{code},
+            </if>
+            <if test="description != null">
+                description = #{description},
+            </if>
+            <if test="type != null">
+                type = #{type},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            updated_time = NOW()
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <!-- 根据ID删除工时模板记录（逻辑删除） -->
+    <update id="deleteById" parameterType="java.lang.Long">
+        UPDATE work_hour_format
+        SET status       = 'DELETED',
+            updated_time = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <!-- 检查工时模板代码是否存在 -->
+    <select id="existsByCode" parameterType="java.lang.String" resultType="java.lang.Boolean">
+        SELECT COUNT(1) > 0
+        FROM work_hour_format
+        WHERE code = #{workHourFormatCode}
+          AND status != 'DELETED'
+    </select>
+
+    <!-- 根据工时模板ID和编辑人查询工时模板记录 -->
+    <select id="selectByIdAndEditor" resultMap="WorkHourFormatResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM work_hour_format
+        WHERE id = #{id}
+        <if test="editor != null">
+            AND creator = #{editor}
+        </if>
+        AND status != 'DELETED'
+    </select>
+
+    <!-- 根据条件查询工时模板记录 -->
+    <select id="selectByCondition" resultMap="WorkHourFormatResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM work_hour_format
+        <where>
+            status != 'DELETED'
+            <if test="description != null and description != ''">
+                AND description LIKE CONCAT('%', #{description}, '%')
+            </if>
+            <if test="status != null and status != ''">
+                AND status = #{status}
+            </if>
+            <if test="code != null and code != ''">
+                AND code = #{code}
+            </if>
+            <if test="type != null and type != ''">
+                AND type = #{type}
+            </if>
+        </where>
+        ORDER BY created_time DESC
+    </select>
+
+    <!-- 移除编辑人 -->
+    <update id="removeEditor">
+        UPDATE work_hour_format
+        SET current_editor = NULL,
+            edit_status    = 'NORMAL',
+            updated_time   = NOW()
+        WHERE id = #{id}
+          AND current_editor = #{editor}
+    </update>
+
+    <update id="updateCurrentEditor">
+        UPDATE work_hour_format
+        SET current_editor = #{editor},
+            edit_status    = 'EDITING',
+            updated_time   = NOW()
+        WHERE id = #{id}
+          AND (current_editor = #{editor} OR current_editor IS NULL OR current_editor = '')
+    </update>
+
+</mapper>

@@ -7,7 +7,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 
 /**
@@ -35,19 +34,16 @@ public class FileUploadUtil {
     );
 
     /**
-     * 默认最大文件大小（10MB）
+     * 支持的文件扩展名
      */
-    private static final long DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024;
+    private static final List<String> SUPPORTED_EXTENSIONS = Arrays.asList(
+            ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg"
+    );
 
     /**
-     * 校验图片文件
-     *
-     * @param file 文件
-     * @throws cn.cug.sxy.types.exception.AppException 校验失败时抛出异常
+     * 最大文件大小（20MB）
      */
-    public static void validateImageFile(MultipartFile file) {
-        validateImageFile(file, DEFAULT_MAX_FILE_SIZE);
-    }
+    private static final long MAX_FILE_SIZE = 20 * 1024 * 1024;
 
     /**
      * 校验图片文件
@@ -84,21 +80,6 @@ public class FileUploadUtil {
         }
         log.info("文件校验通过: {}, 大小: {}KB, 类型: {}",
                 originalFilename, file.getSize() / 1024, contentType);
-    }
-
-    /**
-     * 检查是否为有效的图片文件
-     *
-     * @param file 文件
-     * @return 是否为有效图片
-     */
-    public static boolean isValidImageFile(MultipartFile file) {
-        try {
-            validateImageFile(file);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     /**
@@ -203,6 +184,29 @@ public class FileUploadUtil {
                 (fileName != null && fileName.toLowerCase().endsWith(".svg"));
     }
 
+    public static boolean isValidImageFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            return false;
+        }
+        // 检查文件大小
+        if (file.getSize() > MAX_FILE_SIZE) {
+            return false;
+        }
+        // 检查MIME类型
+        String contentType = file.getContentType();
+        if (contentType == null || !SUPPORTED_IMAGE_TYPES.contains(contentType.toLowerCase())) {
+            return false;
+        }
+        // 检查文件扩展名
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null) {
+            return false;
+        }
+        String extension = getFileExtension(originalFilename).toLowerCase();
+
+        return SUPPORTED_EXTENSIONS.contains(extension);
+    }
+
     /**
      * 格式化文件大小
      *
@@ -221,58 +225,5 @@ public class FileUploadUtil {
         }
     }
 
-    /**
-     * 从Base64数据创建MultipartFile
-     *
-     * @param base64Data  Base64编码数据
-     * @param fileName    文件名
-     * @param contentType 文件类型
-     * @return MultipartFile
-     */
-    public static MultipartFile createMultipartFileFromBase64(String base64Data, String fileName, String contentType) {
-        byte[] fileBytes = Base64.getDecoder().decode(base64Data);
-
-        return new MultipartFile() {
-            @Override
-            public String getName() {
-                return "file";
-            }
-
-            @Override
-            public String getOriginalFilename() {
-                return fileName;
-            }
-
-            @Override
-            public String getContentType() {
-                return contentType;
-            }
-
-            @Override
-            public boolean isEmpty() {
-                return fileBytes.length == 0;
-            }
-
-            @Override
-            public long getSize() {
-                return fileBytes.length;
-            }
-
-            @Override
-            public byte[] getBytes() throws IOException {
-                return fileBytes;
-            }
-
-            @Override
-            public InputStream getInputStream() throws IOException {
-                return new ByteArrayInputStream(fileBytes);
-            }
-
-            @Override
-            public void transferTo(java.io.File dest) throws IOException, IllegalStateException {
-                throw new UnsupportedOperationException("transferTo not supported");
-            }
-        };
-    }
 
 }

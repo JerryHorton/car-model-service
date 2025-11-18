@@ -6,7 +6,7 @@ import cn.cug.sxy.domain.usage.model.valobj.ConfigItemId;
 import cn.cug.sxy.domain.usage.model.valobj.UsageConfigCombinationDetailId;
 import cn.cug.sxy.domain.usage.model.valobj.UsageConfigCombinationId;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
-import cn.cug.sxy.infrastructure.converter.UsageConfigCombinationDetailConverter;
+import cn.cug.sxy.infrastructure.dao.converter.UsageConfigCombinationDetailConverter;
 import cn.cug.sxy.infrastructure.dao.IUsageConfigCombinationDetailDao;
 import cn.cug.sxy.infrastructure.dao.po.UsageConfigCombinationDetailPO;
 import cn.cug.sxy.types.common.Constants;

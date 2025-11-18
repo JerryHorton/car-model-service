@@ -15,15 +15,17 @@ public class PartUpdateRequestDTO {
     /**
      * 备件ID
      */
-    @NotNull
+    @NotNull(message = "备件ID不能为空")
     private Long id;
     /**
      * 备件名称
      */
+    @NotNull(message = "备件名称不能为空")
     private String partName;
     /**
      * 状态
      */
+    @NotNull(message = "状态不能为空")
     private String status;
     /**
      * 备注

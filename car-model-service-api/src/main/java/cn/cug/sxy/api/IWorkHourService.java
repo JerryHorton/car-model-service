@@ -1,11 +1,8 @@
 package cn.cug.sxy.api;
 
-import cn.cug.sxy.api.dto.WorkHourCreateRequestDTO;
-import cn.cug.sxy.api.dto.WorkHourUpdateRequestDTO;
+import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
-import cn.cug.sxy.api.vo.WorkHourBatchUploadResultVO;
-import cn.cug.sxy.api.vo.WorkHourTreeVO;
-import cn.cug.sxy.api.vo.WorkHourVO;
+import cn.cug.sxy.api.vo.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -52,7 +49,7 @@ public interface IWorkHourService {
      * @param file Excel模板文件
      * @return 上传结果信息
      */
-    Response<String> uploadTemplate(MultipartFile file);
+    Response<Boolean> uploadTemplate(MultipartFile file);
 
     /**
      * 下载工时批量上传模板
@@ -60,13 +57,6 @@ public interface IWorkHourService {
      * @return 模板文件字节数组
      */
     ResponseEntity<byte[]> downloadTemplate();
-
-    /**
-     * 获取工时批量上传模板信息
-     *
-     * @return 模板文件信息
-     */
-    Response<String> getTemplateInfo();
 
     /**
      * 更新工时
@@ -77,11 +67,12 @@ public interface IWorkHourService {
     Response<WorkHourVO> updateWorkHour(WorkHourUpdateRequestDTO requestDTO);
 
     /**
-     * 查询所有主工时
+     * 查询主工时（分页+可选条件）
      *
-     * @return 主工时列表
+     * @param requestDTO 查询请求
+     * @return 主工时分页结果
      */
-    Response<List<WorkHourVO>> queryAllMainWorkHours();
+    Response<WorkHourBasePageVO> queryMainWorkHours(WorkHourQueryRequestDTO requestDTO);
 
     /**
      * 根据父ID查询子工时
@@ -102,10 +93,26 @@ public interface IWorkHourService {
     /**
      * 根据ID查询工时详情
      *
-     * @param workHourId 工时ID
+     * @param requestDTO 查询请求DTO
      * @return 工时详情
      */
-    Response<WorkHourVO> getWorkHourDetail(Long workHourId);
+    Response<WorkHourVO> queryWorkHourDetail(WorkHourDetailQueryRequestDTO requestDTO);
+
+    /**
+     * 查询所有工时草稿
+     *
+     * @param requestDTO 查询请求DTO
+     * @return 所有工时草稿，key为草稿类型，value为工时详情
+     */
+    Response<WorkHourDraftPageVO> queryWorkHourDraft(EditDraftQueryRequestDTO requestDTO);
+
+    /**
+     * 根据备件ID查询工时树列表
+     *
+     * @param partId 备件ID
+     * @return 工时树列表
+     */
+    Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(Long partId);
 
     /**
      * 启用工时
@@ -130,5 +137,13 @@ public interface IWorkHourService {
      * @return 操作结果
      */
     Response<Boolean> deleteWorkHour(Long workHourId);
+
+    /**
+     * 从模板创建完整工时树（主工时+子工时）
+     *
+     * @param requestDTO 从模板创建请求DTO
+     * @return 创建的工时树
+     */
+    Response<WorkHourTreeVO> createWorkHourTreeFromTemplate(WorkHourCreateFromTemplateRequestDTO requestDTO);
 
 } 

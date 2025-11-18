@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,13 +13,14 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
-@Data
-public class SystemCategoryPO {
 
-    /**
-     * 自增ID
-     */
-    private Long id;
+@EqualsAndHashCode(callSuper = true)
+@Data
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class SystemCategoryPO extends BasePO {
+
     /**
      * 系统大类编码
      */
@@ -34,21 +37,5 @@ public class SystemCategoryPO {
      * 排序
      */
     private Integer sortOrder;
-    /**
-     * 状态
-     */
-    private String status;
-    /**
-     * 创建人
-     */
-    private String creator;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

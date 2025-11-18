@@ -1,9 +1,6 @@
 package cn.cug.sxy.api;
 
-import cn.cug.sxy.api.dto.ConfigCategoryCreateRequestDTO;
-import cn.cug.sxy.api.dto.ConfigCategoryUpdateRequestDTO;
-import cn.cug.sxy.api.dto.ConfigItemCreateRequestDTO;
-import cn.cug.sxy.api.dto.SearchConfigCategoryRequestDTO;
+import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
 import cn.cug.sxy.api.vo.ConfigCategoryVO;
 import cn.cug.sxy.api.vo.ConfigItemVO;
@@ -65,6 +62,14 @@ public interface IConfigService {
      * @return 配置项VO
      */
     Response<ConfigItemVO> createConfigItem(ConfigItemCreateRequestDTO requestDTO);
+
+    /**
+     * 更新配置项
+     *
+     * @param requestDTO 更新请求DTO
+     * @return 配置项VO
+     */
+    Response<ConfigItemVO> updateConfigItem(ConfigItemUpdateRequestDTO requestDTO);
 
     /**
      * 获取配置项

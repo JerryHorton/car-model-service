@@ -1,16 +1,20 @@
 package cn.cug.sxy.domain.workhour.service;
 
+import cn.cug.sxy.domain.draft.service.merge.WorkHourDraftMerge;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.adapter.repository.IWorkHourRepository;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourEntity;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourCode;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourId;
-import cn.cug.sxy.domain.workhour.model.valobj.WorkHourStatus;
+import cn.cug.sxy.domain.workhour.model.valobj.WorkHourPage;
 import cn.cug.sxy.domain.workhour.model.valobj.WorkHourType;
+import cn.cug.sxy.types.enums.Status;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * @version 1.0
@@ -23,9 +27,13 @@ import java.util.Optional;
 public class WorkHourQueryService implements IWorkHourQueryService {
 
     private final IWorkHourRepository workHourRepository;
+    private final WorkHourDraftMerge workHourDraftMerge;
 
-    public WorkHourQueryService(IWorkHourRepository workHourRepository) {
+    public WorkHourQueryService(
+            IWorkHourRepository workHourRepository,
+            WorkHourDraftMerge workHourDraftMerge) {
         this.workHourRepository = workHourRepository;
+        this.workHourDraftMerge = workHourDraftMerge;
     }
 
     @Override
@@ -46,12 +54,12 @@ public class WorkHourQueryService implements IWorkHourQueryService {
     }
 
     @Override
-    public List<WorkHourEntity> getAllMainWorkHours() {
-        return workHourRepository.findAllMainWorkHours();
+    public WorkHourPage getMainWorkHours(Long usageId, String codeKeyword, Status status, int pageNo, int pageSize) {
+        return workHourRepository.findMainWorkHoursByCondition(usageId, codeKeyword, status, pageNo, pageSize);
     }
 
     @Override
-    public List<WorkHourEntity> getByStatus(WorkHourStatus status) {
+    public List<WorkHourEntity> getByStatus(Status status) {
         return workHourRepository.findByStatus(status);
     }
 
@@ -62,12 +70,28 @@ public class WorkHourQueryService implements IWorkHourQueryService {
 
     @Override
     public WorkHourEntity getWorkHourTree(WorkHourId workHourId) {
-        return workHourRepository.findWorkHourTree(workHourId);
+        // 先查找根节点
+        Optional<WorkHourEntity> rootOpt = workHourRepository.findById(workHourId);
+        if (rootOpt.isEmpty()) {
+            return null;
+        }
+        WorkHourEntity root = rootOpt.get();
+        // 递归构建树结构
+        buildWorkHourTree(root);
+
+        return root;
     }
 
     @Override
     public List<WorkHourEntity> getWorkHourTreeByPartId(PartId partId) {
-        return workHourRepository.findWorkHourTreeByPartId(partId);
+        List<WorkHourEntity> mainWorkHours = workHourRepository.findMainByPartId(partId);
+
+        return mainWorkHours.stream()
+                .map(root -> {
+                    buildWorkHourTree(root);
+                    return root;
+                })
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -77,7 +101,24 @@ public class WorkHourQueryService implements IWorkHourQueryService {
 
     @Override
     public byte[] getWorkHourTemplate() {
-       return workHourRepository.getWorkHourTemplate();
+        return workHourRepository.getWorkHourTemplate();
+    }
+
+    /**
+     * 递归构建工时树
+     */
+    private void buildWorkHourTree(WorkHourEntity parent) {
+        List<WorkHourEntity> children = workHourRepository.findByParentId(parent.getId());
+        workHourDraftMerge.mergeList(children);
+        children.sort(Comparator.comparing(WorkHourEntity::getStepOrder));
+        if (!children.isEmpty()) {
+            // 为每个子节点递归构建子树
+            for (WorkHourEntity child : children) {
+                buildWorkHourTree(child);
+            }
+            // 将子节点设置到父节点的children属性中
+            parent.setChildren(children);
+        }
     }
 
 }

@@ -145,4 +145,22 @@ public interface ITemplateRepository {
      */
     int deleteById(TemplateId templateId);
 
+    /**
+     * 原子性占用模板编辑权
+     *
+     * @param templateId 模板ID
+     * @param editor     编辑人
+     * @return 是否占用成功
+     */
+    boolean occupyAtomic(TemplateId templateId, String editor);
+
+    /**
+     * 清除模板编辑人
+     *
+     * @param templateId 模板ID
+     * @param editor     编辑人
+     * @return 更新的记录数
+     */
+    int removeEditor(TemplateId templateId, String editor);
+
 }

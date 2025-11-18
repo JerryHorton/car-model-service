@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.IFileUploadTaskDao">
+
+    <resultMap id="FileUploadTaskMap" type="cn.cug.sxy.infrastructure.dao.po.FileUploadTaskPO">
+        <id column="id" property="id"/>
+        <result column="biz_id" property="bizId"/>
+        <result column="file_name" property="fileName"/>
+        <result column="status" property="status"/>
+        <result column="created_time" property="createdTime"/>
+        <result column="updated_time" property="updatedTime"/>
+    </resultMap>
+
+    <sql id="Base_Columns">id, biz_id, file_name, status, created_time, updated_time</sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.FileUploadTaskPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO file_upload_task(biz_id, file_name, status, created_time, updated_time)
+        VALUES (#{bizId}, #{fileName}, #{status}, NOW(), NOW())
+    </insert>
+
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.FileUploadTaskPO">
+        UPDATE
+        file_upload_task
+        <set>
+            <if test="bizId != null">
+                biz_id = #{bizId},
+            </if>
+            <if test="fileName != null">
+                file_name = #{fileName},
+            </if>
+            <if test="status != null">
+                status = #{status},
+            </if>
+            updated_time= NOW()
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <select id="selectByBizId" resultMap="FileUploadTaskMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM
+        file_upload_task
+        WHERE biz_id = #{bizId}
+    </select>
+
+</mapper>

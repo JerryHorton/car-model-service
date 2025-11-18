@@ -1,13 +1,11 @@
 package cn.cug.sxy.domain.part.service;
 
-import cn.cug.sxy.domain.part.model.entity.UsageBindPartExcelData;
 import cn.cug.sxy.domain.part.model.entity.UsageBindPartResultEntity;
 import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.usage.model.entity.UsagePartEntity;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 
 /**
@@ -60,24 +58,15 @@ public interface IPartUsageManageService {
      * @param usageId 用法ID
      * @param file    Excel文件
      * @return 上传结果
-     * @throws IOException IO异常
      */
-    List<UsageBindPartResultEntity> batchUpload(UsageId usageId, MultipartFile file) throws IOException;
+    List<UsageBindPartResultEntity> batchUpload(UsageId usageId, MultipartFile file);
 
     /**
      * 上传模板
      *
      * @param file 模板文件
-     * @return 上传结果信息
      */
-    String uploadTemplate(MultipartFile file);
-
-    /**
-     * 获取模板信息
-     *
-     * @return 模板信息
-     */
-    String getTemplateInfo();
+    void uploadTemplate(MultipartFile file);
 
     /**
      * 检查模板是否存在
@@ -90,8 +79,7 @@ public interface IPartUsageManageService {
      * 获取模板文件
      *
      * @return 模板文件字节数组
-     * @throws IOException 读取异常
      */
-    byte[] getTemplate() throws IOException;
+    byte[] getTemplate();
 
 }

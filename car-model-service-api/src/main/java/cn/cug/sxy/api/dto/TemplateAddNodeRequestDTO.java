@@ -2,7 +2,6 @@ package cn.cug.sxy.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -47,21 +46,12 @@ public class TemplateAddNodeRequestDTO implements Serializable {
     @NotBlank(message = "节点类型不能为空")
     private String nodeType;
     /**
-     * 系统大类ID
+     * 原始ID，指向系统大类或系统分组
      */
-    private Long categoryId;
-    /**
-     * 系统组ID
-     */
-    private Long groupId;
+    private Long originId;
     /**
      * 排序序号
      */
     private Integer sortOrder;
-    /**
-     * 创建者
-     */
-    @NotBlank(message = "创建者不能为空")
-    private String creator;
 
 }

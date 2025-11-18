@@ -27,12 +27,18 @@ public class WorkHourUpdateRequestDTO {
     @NotNull(message = "工时ID不能为空")
     private Long workHourId;
     /**
+     * 工时编码
+     */
+    @NotNull(message = "工时编码不能为空")
+    private String code;
+    /**
      * 工时描述
      */
     private String description;
     /**
      * 标准工时（小时）
      */
+    @NotNull(message = "标准工时不能为空")
     private BigDecimal standardHours;
     /**
      * 步骤顺序号（子工时时可用）

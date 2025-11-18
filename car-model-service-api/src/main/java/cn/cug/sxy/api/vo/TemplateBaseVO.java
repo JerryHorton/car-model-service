@@ -1,6 +1,5 @@
 package cn.cug.sxy.api.vo;
 
-import com.auth0.jwt.JWTCreator;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -42,6 +41,10 @@ public class TemplateBaseVO implements Serializable {
      * 模板版本
      */
     private String version;
+     /**
+     * 源模板ID
+     */
+    private Long sourceTemplateId;
     /**
      * 状态
      */

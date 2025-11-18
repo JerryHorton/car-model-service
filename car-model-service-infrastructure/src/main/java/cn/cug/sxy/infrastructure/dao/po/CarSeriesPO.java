@@ -1,8 +1,10 @@
 package cn.cug.sxy.infrastructure.dao.po;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
-
-import java.time.LocalDateTime;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 /**
  * @version 1.0
@@ -11,13 +13,13 @@ import java.time.LocalDateTime;
  * @Author jerryhotton
  */
 
+@EqualsAndHashCode(callSuper = true)
 @Data
-public class CarSeriesPO {
+@SuperBuilder
+@AllArgsConstructor
+@NoArgsConstructor
+public class CarSeriesPO extends BasePO {
 
-    /**
-     * 自增ID
-     */
-    private Long id;
     /**
      * 车型系列编码，唯一
      */
@@ -34,13 +36,5 @@ public class CarSeriesPO {
      * 车型系列描述
      */
     private String description;
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdTime;
-    /**
-     * 更新时间
-     */
-    private LocalDateTime updatedTime;
 
 }

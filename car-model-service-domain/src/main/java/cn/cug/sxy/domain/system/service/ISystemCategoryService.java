@@ -3,7 +3,7 @@ package cn.cug.sxy.domain.system.service;
 import cn.cug.sxy.domain.system.model.entity.SystemCategoryEntity;
 import cn.cug.sxy.domain.system.model.valobj.CategoryCode;
 import cn.cug.sxy.domain.system.model.valobj.CategoryId;
-import cn.cug.sxy.domain.system.model.valobj.CategoryStatus;
+import cn.cug.sxy.types.enums.Status;
 
 import java.util.List;
 
@@ -39,7 +39,7 @@ public interface ISystemCategoryService {
      * @param sortOrder      排序顺序
      * @return 更新结果
      */
-    boolean updateCategory(CategoryId categoryId, CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder);
+    boolean updateCategory(CategoryId categoryId, CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder, Status status);
 
     /**
      * 更新系统大类状态
@@ -48,7 +48,7 @@ public interface ISystemCategoryService {
      * @param status     状态
      * @return 更新结果
      */
-    boolean updateStatus(CategoryId categoryId, CategoryStatus status);
+    boolean updateStatus(CategoryId categoryId, Status status);
 
     /**
      * 根据大类ID查询系统大类
@@ -79,7 +79,7 @@ public interface ISystemCategoryService {
      * @param status 状态
      * @return 系统大类实体列表
      */
-    List<SystemCategoryEntity> findByStatus(CategoryStatus status);
+    List<SystemCategoryEntity> findByStatus(Status status);
 
     /**
      * 根据名称模糊查询系统大类
@@ -114,5 +114,61 @@ public interface ISystemCategoryService {
      * @return 删除结果
      */
     boolean logicalDeleteCategory(CategoryId categoryId);
+
+    /**
+     * 创建系统大类草稿
+     *
+     * @param categoryCode   大类编码
+     * @param categoryName   大类名称
+     * @param categoryNameEn 大类英文名称
+     * @param sortOrder      排序顺序
+     * @param creator        创建人
+     * @param sessionId      会话ID
+     * @param scopeId        作用域ID
+     * @return 系统大类实体
+     */
+    SystemCategoryEntity createCategoryDraft(CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder, String creator, Long sessionId, String scopeId);
+
+    /**
+     * 更新系统大类（草稿状态）
+     *
+     * @param categoryId     大类ID
+     * @param categoryCode   大类编码
+     * @param categoryName   大类名称
+     * @param categoryNameEn 大类英文名称
+     * @param sortOrder      排序顺序
+     * @param sessionId      会话ID
+     * @param scopeId        作用域ID
+     * @return 更新后的系统大类实体
+     */
+    SystemCategoryEntity updateCategoryWithDraft(CategoryId categoryId, CategoryCode categoryCode, String categoryName, String categoryNameEn, Integer sortOrder, Status status, Long sessionId, String scopeId);
+
+    /**
+     * 删除系统大类（草稿状态）
+     *
+     * @param categoryId 大类ID
+     * @param sessionId  会话ID
+     * @param scopeId    作用域ID
+     * @return 是否删除成功
+     */
+    boolean deleteCategoryWithDraft(CategoryId categoryId, Long sessionId, String scopeId);
+
+    /**
+     * 原子地占用系统大类编辑锁
+     *
+     * @param categoryId 大类ID
+     * @param editor     编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(CategoryId categoryId, String editor);
+
+    /**
+     * 清除系统大类编辑人
+     *
+     * @param categoryId 大类ID
+     * @param editor     编辑人
+     * @return 更新的记录数
+     */
+    int clearEditor(Long categoryId, String editor);
 
 }

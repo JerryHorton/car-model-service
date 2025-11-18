@@ -2,6 +2,7 @@ package cn.cug.sxy.infrastructure.dao;
 
 import cn.cug.sxy.infrastructure.dao.po.CarModelPO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -20,7 +21,7 @@ public interface ICarModelDao {
      *
      * @param carModelPO 车型PO
      */
-    void insert(CarModelPO carModelPO);
+    int insert(CarModelPO carModelPO);
 
     /**
      * 更新车型记录
@@ -102,11 +103,52 @@ public interface ICarModelDao {
     List<CarModelPO> selectAll();
 
     /**
+     * 根据车型系列ID和查询条件查询车型记录列表
+     *
+     * @param seriesId           车型系列ID
+     * @param code               车型编码
+     * @param nameKeyword        车型名称（模糊匹配）
+     * @param descriptionKeyword 车型描述（模糊匹配）
+     * @param brand              品牌
+     * @param powerType          动力类型
+     * @param status             车型状态
+     * @return 车型PO列表
+     */
+    List<CarModelPO> selectByCondition(@Param("seriesId") Long seriesId, @Param("code") String code, @Param("nameKeyword") String nameKeyword, @Param("descriptionKeyword") String descriptionKeyword, @Param("brand") String brand, @Param("powerType") String powerType, @Param("status") String status);
+
+
+    /**
      * 检查车型编码是否已存在
      *
      * @param modelCode 车型编码
      * @return 是否存在
      */
     int countByModelCode(String modelCode);
+
+    /**
+     * 更新车型图标路径
+     *
+     * @param id       车型ID
+     * @param iconPath 图标路径
+     */
+    void updateModelIconPath(@Param("id") Long id, @Param("iconPath") String iconPath);
+
+    /**
+     * 移除编辑人
+     *
+     * @param modelId 车型ID
+     * @param editor  编辑人
+     * @return 更新影响行数
+     */
+    int removeEditor(@Param("modelId") Long modelId, @Param("editor") String editor);
+
+    /**
+     * 更新当前编辑人
+     *
+     * @param modelId 车型ID
+     * @param editor  编辑人
+     * @return 更新影响行数
+     */
+    int updateCurrentEditor(@Param("modelId") Long modelId, @Param("editor") String editor);
 
 }

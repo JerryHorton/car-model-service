@@ -2,11 +2,36 @@
 const { createApp, ref, reactive, onMounted, onUnmounted, computed, nextTick } = Vue;
 const { ElMessage, ElMessageBox } = ElementPlus;
 
+// 禁用控制台调试输出，避免影响美观
+try {
+    console.log = () => {};
+    console.warn = () => {};
+    console.error = () => {};
+} catch {}
+
 const app = createApp({
     setup() {
         // 响应式数据
         const activeMenu = ref('dashboard');
-        const currentUser = ref('管理员');
+        const currentUser = ref((localStorage.getItem('username') || '').trim());
+        const currentSessionId = ref((() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })());
+        const currentScopeId = ref(''); // 当前业务范围ID，用于区分不同车型和业务类型的草稿
+        const mainKeepLockOnClose = ref(false);
+        const subKeepLockOnClose = ref(false);
+        const categoryKeepLockOnClose = ref(false);
+        const itemKeepLockOnClose = ref(false);
+        const sysCategoryKeepLockOnClose = ref(false);
+        const sysGroupKeepLockOnClose = ref(false);
+        const partKeepLockOnClose = ref(false);
+        
+        // 追踪已编辑过的记录（持有锁且已提交过草稿）
+        const editedCategories = ref(new Set());
+        const editedItems = ref(new Set());
+        const editedSysCategories = ref(new Set());
+        const editedSysGroups = ref(new Set());
+        const permanentlyLockedParts = new Set();
+        const permanentlyLockedTemplates = new Set();  // 已进入草稿锁定状态的模板ID
+        const permanentlyLockedTemplateNodes = new Set();
         
         // 统计数据
         const stats = reactive({
@@ -76,7 +101,8 @@ const app = createApp({
                 sortOrder: 1,
                 explodedViewFile: null,
                 creator: '管理员',
-                combinations: []
+                combinations: [],
+                bizId: null
             },
             rules: {
                 usageName: [
@@ -88,9 +114,7 @@ const app = createApp({
                 parentGroupNodeId: [
                     { required: true, message: '请输入父组节点ID', trigger: 'blur' }
                 ],
-                groupId: [
-                    { required: true, message: '请输入系统分组ID', trigger: 'blur' }
-                ],
+                // groupId 不再作为必填
                 creator: [
                     { required: true, message: '请输入创建人', trigger: 'blur' }
                 ]
@@ -107,6 +131,7 @@ const app = createApp({
             updatedTime: '',
             combinations: [],
             explodedViewImg: '',
+            explodedViewPreviewUrl: '',
             relatedParts: [],
             activeTab: 'basic'
         });
@@ -122,6 +147,39 @@ const app = createApp({
             visible: false,
             imageUrl: ''
         });
+        // 计算配置项ID集合的签名（去重+排序后序列化），用于判重
+        const makeConfigSignature = (ids) => {
+            try {
+                if (!Array.isArray(ids) || ids.length === 0) return '[]';
+                const uniqSorted = Array.from(new Set(ids.map(v => Number(v)))).sort((a, b) => a - b);
+                return uniqSorted.join(',');
+            } catch {
+                return '[]';
+            }
+        };
+        const combinationCreateDialog = reactive({
+            visible: false,
+            loading: false,
+            form: {
+                combinationName: '',
+                configItemIds: [],
+                activeTab: '1',
+                categoryConfigItems: {}
+            }
+        });
+
+        // 配置组合-编辑对话框
+        const combinationEditDialog = reactive({
+            visible: false,
+            loading: false,
+            form: {
+                combinationId: null,
+                combinationName: '',
+                configItemIds: [],
+                activeTab: '1',
+                categoryConfigItems: {}
+            }
+        });
         const systemGroups = ref([]);
         const allConfigItems = ref([]);
 
@@ -130,6 +188,8 @@ const app = createApp({
             visible: false,
             isEdit: false,
             loading: false,
+            lockBizKey: null,  // 编辑锁业务键
+            sessionId: null,   // 会话ID
             form: {
                 templateId: null,
                 templateCode: '',
@@ -164,13 +224,16 @@ const app = createApp({
             form: {
                 tempId: null,
                 nodeName: '',
+                nodeNameEn: '',
                 nodeType: 'CATEGORY',
                 sortOrder: 1,
-                nodeDesc: ''
+                nodeDesc: '',
+                categoryId: null,
+                groupId: null
             },
             rules: {
                 nodeName: [
-                    { required: true, message: '请输入节点名称', trigger: 'blur' }
+                    { required: false, message: '请输入节点名称', trigger: 'blur' }
                 ],
                 nodeType: [
                     { required: true, message: '请选择节点类型', trigger: 'change' }
@@ -181,12 +244,42 @@ const app = createApp({
             }
         });
 
+        // 模板节点编辑对话框（用于草稿模式编辑已存在的节点）
+        const templateNodeEditDialog = reactive({
+            visible: false,
+            loading: false,
+            lockBizKey: null,
+            sessionId: null,
+            form: {
+                nodeId: null,
+                nodeName: '',
+                nodeNameEn: '',
+                sortOrder: 0
+            },
+            rules: {
+                nodeName: [
+                    { required: true, message: '请输入节点名称', trigger: 'blur' }
+                ],
+                sortOrder: [
+                    { required: true, message: '请输入排序序号', trigger: 'blur' },
+                    { type: 'number', min: 0, message: '排序序号必须大于等于0', trigger: 'blur' }
+                ]
+            }
+        });
+
         // 模板详情对话框
         const templateDetailDialog = reactive({
             visible: false,
             data: null,
-            templateName: ''
+            templateName: '',
+            templateId: null
         });
+
+        // 当前选中的模板节点
+        const selectedTemplateNode = ref(null);
+
+        // 模板视图模式：'edit' 编辑模式 / 'preview' 预览模式
+        const templateViewMode = ref('edit');
 
         // 实例对话框
         const instanceDialog = reactive({
@@ -264,6 +357,8 @@ const app = createApp({
             isEdit: false,
             type: '', // 'template' 或 'instance'
             parentData: null,
+            categoryName: null, // 用于显示所属大类名称（模板管理时）
+            categoryNameEn: null, // 用于显示所属大类英文名称
             form: {
                 nodeName: '',
                 nodeNameEn: '',
@@ -272,14 +367,11 @@ const app = createApp({
                 sortOrder: 1
             },
             rules: {
-                nodeName: [
-                    { required: true, message: '请输入节点名称', trigger: 'blur' }
-                ],
                 nodeType: [
                     { required: true, message: '请选择节点类型', trigger: 'change' }
                 ],
                 id: [
-                    { required: true, message: '请输入ID', trigger: 'blur' }
+                    { required: true, message: '请选择条目', trigger: 'change' }
                 ]
             }
         });
@@ -289,6 +381,8 @@ const app = createApp({
             visible: false,
             isEdit: false,
             loading: false,
+            lockBizKey: null,
+            sessionId: null,
             form: {
                 categoryCode: '',
                 categoryName: '',
@@ -315,6 +409,8 @@ const app = createApp({
             visible: false,
             isEdit: false,
             loading: false,
+            lockBizKey: null,
+            sessionId: null,
             form: {
                 categoryId: null,
                 itemCode: '',
@@ -352,6 +448,33 @@ const app = createApp({
             label: 'nodeName'
         };
 
+        // 已选择的大类/分组节点（用于在实例树中快捷操作）
+        const selectedCategoryNode = ref(null);
+        const selectedGroupNode = ref(null);
+
+        // 实例详情窗口内展示：选中分组下的用法列表
+        const selectedGroupUsages = ref([]);
+        const selectedGroupUsagesLoading = ref(false);
+        const selectedGroupUsagesDialogVisible = ref(false);
+
+        const loadUsagesForGroup = async (groupNodeId) => {
+            if (!groupNodeId) {
+                selectedGroupUsages.value = [];
+                return;
+            }
+            selectedGroupUsagesLoading.value = true;
+            try {
+                // 只使用后端 query_usages 获取基础信息
+                const data = await request(`/api/v1/usage/query_usages?groupNodeId=${groupNodeId}`, { method: 'GET' });
+                selectedGroupUsages.value = Array.isArray(data) ? data : [];
+            } catch (e) {
+                ElMessage.error('加载分组用法失败');
+                selectedGroupUsages.value = [];
+            } finally {
+                selectedGroupUsagesLoading.value = false;
+            }
+        };
+
         // 节点类型工具方法
         const getNodeTypeText = (nodeType) => {
             const typeMap = {
@@ -377,13 +500,28 @@ const app = createApp({
             return new Date(dateTime).toLocaleString('zh-CN');
         };
 
-        // 格式化状态
+        // 格式化状态（统一枚举）
         const formatStatus = (status) => {
             const statusMap = {
                 'ENABLED': '启用',
-                'DISABLED': '禁用'
+                'DISABLED': '禁用',
+                'DELETED': '删除',
+                'CREATED': '已创建',
+                'UPDATED': '已更新'
             };
             return statusMap[status] || status;
+        };
+
+        // 状态对应Tag类型（统一枚举）
+        const statusTagType = (status) => {
+            const typeMap = {
+                'ENABLED': 'success',
+                'DISABLED': 'danger',
+                'DELETED': 'info',
+                'CREATED': 'warning',
+                'UPDATED': 'warning'
+            };
+            return typeMap[status] || 'info';
         };
 
         // 获取ID字段的占位符文本
@@ -396,8 +534,51 @@ const app = createApp({
             return placeholderMap[nodeType] || '请输入ID';
         };
 
+        // 生成UUID（bizId）
+        const generateUuidV4 = () => {
+            try {
+                if (window && window.crypto && typeof window.crypto.randomUUID === 'function') {
+                    return window.crypto.randomUUID();
+                }
+            } catch {}
+            const hex = [...Array(256).keys()].map(i => (i).toString(16).padStart(2, '0'));
+            const r = crypto && crypto.getRandomValues ? crypto.getRandomValues(new Uint8Array(16)) : Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+            r[6] = (r[6] & 0x0f) | 0x40; // version 4
+            r[8] = (r[8] & 0x3f) | 0x80; // variant
+            return `${hex[r[0]]}${hex[r[1]]}${hex[r[2]]}${hex[r[3]]}-${hex[r[4]]}${hex[r[5]]}-${hex[r[6]]}${hex[r[7]]}-${hex[r[8]]}${hex[r[9]]}-${hex[r[10]]}${hex[r[11]]}${hex[r[12]]}${hex[r[13]]}${hex[r[14]]}${hex[r[15]]}`;
+        };
+
+        // 文件上传状态对应Tag类型
+        const fileStatusTagType = (fileStatusCode) => {
+            const map = {
+                'UPLOADING': 'warning',
+                'UPLOAD_SUCCESS': 'success',
+                'UPLOAD_FAILED': 'danger'
+            };
+            return map[fileStatusCode] || 'info';
+        };
+
         // API 基础配置
-        const API_BASE = 'http://localhost:8091';
+        const API_BASE = (window.API_BASE || 'http://localhost:8091');
+        const apiBaseUrl = API_BASE;
+
+        // 上传组件请求头（computed）
+        const uploadHeaders = computed(() => {
+            const headers = {};
+            const userName = (currentUser.value || '').trim();
+            if (userName) {
+                headers['x-user-name'] = userName;
+            }
+            const sessionId = currentSessionId.value || localStorage.getItem('sessionId');
+            if (sessionId) {
+                headers['x-session-id'] = String(sessionId);
+            }
+            const scopeId = currentScopeId.value;
+            if (scopeId) {
+                headers['x-scope-id'] = String(scopeId);
+            }
+            return headers;
+        });
 
         // HTTP 请求封装
         const request = async (url, options = {}) => {
@@ -407,15 +588,38 @@ const app = createApp({
                 // 构建请求配置
                 const fetchOptions = { ...options };
 
+                // 默认 headers（携带当前用户）
+                const userHeader = (currentUser.value || '').trim();
+                if (!userHeader) {
+                    window.location.href = 'login.html';
+                    throw new Error('未登录，请先登录');
+                }
+                const baseHeaders = {
+                    'x-user-name': userHeader
+                };
+                const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })());
+                if (sid) {
+                    baseHeaders['x-session-id'] = String(sid);
+                }
+                // 添加 scopeId 到 headers
+                const scopeId = currentScopeId.value;
+                if (scopeId) {
+                    baseHeaders['x-scope-id'] = String(scopeId);
+                }
+                // 规范化外部headers，避免展开undefined导致TypeError
+                const extraHeaders = (options && options.headers && typeof options.headers === 'object') ? options.headers : {};
+
                 // 如果是FormData，不设置Content-Type，让浏览器自动设置
                 if (!options.isFormData) {
                     fetchOptions.headers = {
                         'Content-Type': 'application/json',
-                        ...options.headers
+                        ...baseHeaders,
+                        ...extraHeaders
                     };
                 } else {
                     fetchOptions.headers = {
-                        ...options.headers
+                        ...baseHeaders,
+                        ...extraHeaders
                     };
                     delete fetchOptions.isFormData; // 删除自定义标记
                 }
@@ -459,30 +663,66 @@ const app = createApp({
                     loadDashboardData();
                     break;
                 case 'config-category':
+                    console.log('切换到配置类别管理页面');
+                    setScopeId(null, 'CONFIG_CATEGORY');
                     loadCategories();
                     break;
                 case 'config-item':
+                    console.log('切换到配置项管理页面');
+                    setScopeId(null, 'CONFIG_ITEM');
                     loadCategories();
                     break;
                 case 'template':
+                    currentScopeId.value = 'TEMPLATE_STRUCTURE';
                     queryTemplates();
                     break;
                 case 'instance':
+                    currentScopeId.value = 'INSTANCE_STRUCTURE';
                     queryInstances();
                     break;
                 case 'usage':
                     // 用法管理页面，无需额外加载数据
                     console.log('切换到用法管理页面');
+                    // TODO: 用法的 scopeId 应该是 modelId + "_USAGE"，目前使用固定值
+                    setScopeId(null, 'USAGE');
                     break;
                 case 'part':
-                    // 备件管理页面，加载备件列表
+                    // 备件管理页面：改为进入页面时不强制刷新，由用户触发搜索或操作再加载
                     console.log('切换到备件管理页面');
-                    refreshParts();
+                    // TODO: 备件的 scopeId 应该是 modelId + "_PART"，目前使用固定值
+                    setScopeId(null, 'PART');
                     break;
                 case 'workhour':
                     // 工时管理页面，加载工时列表
                     console.log('切换到工时管理页面');
+                    // TODO: 工时的 scopeId 应该是 modelId + "_WORKHOUR"，目前使用固定值
+                    setScopeId(null, 'WORKHOUR');
                     refreshWorkHours();
+                    break;
+                case 'workhour-format':
+                    // 工时模板管理页面，加载工时模板列表
+                    console.log('切换到工时模板管理页面');
+                    // 工时模板是通用的，不涉及具体车型
+                    setScopeId(null, 'WORK_HOUR_FORMAT');
+                    refreshWorkHourFormats();
+                    break;
+                case 'system-category':
+                    loadSysCategories();
+                    break;
+                case 'system-group':
+                    loadSysCategories();
+                    if (selectedSysCategoryId.value) loadSysGroupsByCategory(selectedSysCategoryId.value);
+                    break;
+                case 'series':
+                    console.log('切换到车系管理页面');
+                    setScopeId(null, 'CAR_SERIES');
+                    loadCarSeries();
+                    break;
+                case 'model':
+                    // 加载车系列表供选择，车型列表需要用户选择车系后才加载
+                    console.log('切换到车型管理页面');
+                    setScopeId(null, 'CAR_MODEL');
+                    loadCarSeries();
                     break;
             }
         };
@@ -646,8 +886,13 @@ const app = createApp({
         
         // 显示创建类别对话框
         const showCreateCategoryDialog = () => {
+            // 确保设置 scopeId
+            setScopeId(null, 'CONFIG_CATEGORY');
+            
             categoryDialog.visible = true;
             categoryDialog.isEdit = false;
+            categoryDialog.lockBizKey = null;
+            categoryDialog.sessionId = null;
             Object.assign(categoryDialog.form, {
                 categoryCode: '',
                 categoryName: '',
@@ -657,24 +902,65 @@ const app = createApp({
         };
         
         // 编辑配置类别
-        const editCategory = (row) => {
-            categoryDialog.visible = true;
-            categoryDialog.isEdit = true;
+        const editCategory = async (row) => {
+            try {
+                // 确保设置 scopeId
+                setScopeId(null, 'CONFIG_CATEGORY');
+                
+                // 如果已经持有锁（已编辑过），直接打开对话框
+                if (editedCategories.value.has(row.id)) {
+                    categoryDialog.visible = true;
+                    categoryDialog.isEdit = true;
+                    categoryDialog.lockBizKey = row.id;
+                    // sessionId 保持原值
+                    
+                    // 重置表单验证状态
+                    if (categoryFormRef.value) {
+                        categoryFormRef.value.clearValidate();
+                    }
 
-            // 重置表单验证状态
-            if (categoryFormRef.value) {
-                categoryFormRef.value.clearValidate();
+                    // 填充表单数据
+                    Object.assign(categoryDialog.form, {
+                        id: row.id,
+                        categoryCode: row.categoryCode,
+                        categoryName: row.categoryName,
+                        sortOrder: row.sortOrder
+                    });
+
+                    console.log('继续编辑配置类别（已持有锁）:', categoryDialog.form);
+                    return;
+                }
+                
+                // 否则需要获取编辑锁
+                const res = await acquireEditLock(row.id, 30, 'CONFIG_CATEGORY');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+
+                categoryDialog.visible = true;
+                categoryDialog.isEdit = true;
+                categoryDialog.lockBizKey = row.id;
+                categoryDialog.sessionId = res.sessionId;
+
+                // 重置表单验证状态
+                if (categoryFormRef.value) {
+                    categoryFormRef.value.clearValidate();
+                }
+
+                // 填充表单数据
+                Object.assign(categoryDialog.form, {
+                    id: row.id,
+                    categoryCode: row.categoryCode,
+                    categoryName: row.categoryName,
+                    sortOrder: row.sortOrder
+                });
+
+                console.log('编辑配置类别:', categoryDialog.form);
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
             }
-
-            // 填充表单数据
-            Object.assign(categoryDialog.form, {
-                id: row.id,
-                categoryCode: row.categoryCode,
-                categoryName: row.categoryName,
-                sortOrder: row.sortOrder
-            });
-
-            console.log('编辑配置类别:', categoryDialog.form);
         };
         
         // 创建表单引用
@@ -712,7 +998,12 @@ const app = createApp({
                             sortOrder: categoryDialog.form.sortOrder
                         })
                     });
-                    ElMessage.success('更新成功');
+                    ElMessage.success('已更新（草稿）');
+                    
+                    // 标记为已编辑（持有锁，后续不再释放）
+                    if (categoryDialog.lockBizKey) {
+                        editedCategories.value.add(categoryDialog.lockBizKey);
+                    }
                 } else {
                     await request('/api/v1/config/create_category', {
                         method: 'POST',
@@ -723,10 +1014,11 @@ const app = createApp({
                             creator: categoryDialog.form.creator
                         })
                     });
-                    ElMessage.success('创建成功');
+                    ElMessage.success('已创建（草稿）');
                 }
 
-                // 关闭对话框
+                // 保存后关闭弹窗，但不释放锁（由 onClose 判断）
+                categoryKeepLockOnClose.value = true;
                 categoryDialog.visible = false;
 
                 // 清空搜索关键词，确保显示所有数据
@@ -743,39 +1035,70 @@ const app = createApp({
         };
         
         // 删除配置类别
-        const deleteCategory = (row) => {
+        const deleteCategory = async (row) => {
             console.log('准备删除配置类别:', row);
-
-            ElMessageBox.confirm(
-                `确定要删除配置类别"${row.categoryName}"吗？`,
-                '确认删除',
-                {
-                    confirmButtonText: '确定',
-                    cancelButtonText: '取消',
-                    type: 'warning',
-                    dangerouslyUseHTMLString: false
+            
+            try {
+                // 确保设置 scopeId
+                setScopeId(null, 'CONFIG_CATEGORY');
+                
+                // 如果已经持有锁，可以直接删除；否则需要获取锁
+                let needReleaseLock = false;
+                if (!editedCategories.value.has(row.id)) {
+                    const res = await acquireEditLock(row.id, 30, 'CONFIG_CATEGORY');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
                 }
-            ).then(async () => {
-                try {
-                    console.log('开始删除配置类别:', row.id);
 
-                    await request(`/api/v1/config/delete_category?categoryId=${row.id}`, {
-                        method: 'POST'
-                    });
+                ElMessageBox.confirm(
+                    `确定要删除配置类别"${row.categoryName}"吗？`,
+                    '确认删除',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning',
+                        dangerouslyUseHTMLString: false
+                    }
+                ).then(async () => {
+                    try {
+                        console.log('开始删除配置类别:', row.id);
 
-                    ElMessage.success('删除成功');
+                        await request(`/api/v1/config/delete_category?categoryId=${row.id}`, {
+                            method: 'POST'
+                        });
 
-                    // 清空搜索条件并刷新数据
-                    categorySearch.keyword = '';
-                    await loadCategories();
+                        ElMessage.success('已删除（草稿）');
 
-                } catch (error) {
-                    console.error('删除配置类别失败:', error);
-                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
-                }
-            }).catch(() => {
-                console.log('用户取消删除');
-            });
+                        // 清空搜索条件并刷新数据
+                        categorySearch.keyword = '';
+                        await loadCategories();
+
+                        // 删除成功后，从已编辑集合中移除并释放锁
+                        editedCategories.value.delete(row.id);
+                        await releaseEditLock(row.id, 'CONFIG_CATEGORY');
+
+                    } catch (error) {
+                        console.error('删除配置类别失败:', error);
+                        ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                        // 删除失败：如果是临时获取的锁则释放，已持有的锁保持
+                        if (needReleaseLock) {
+                            try { await releaseEditLock(row.id, 'CONFIG_CATEGORY'); } catch {}
+                        }
+                    }
+                }).catch(() => {
+                    console.log('用户取消删除');
+                    // 用户取消删除：如果是临时获取的锁则释放，已持有的锁保持
+                    if (needReleaseLock) {
+                        releaseEditLock(row.id, 'CONFIG_CATEGORY');
+                    }
+                });
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
         };
         
         // 选择配置类别
@@ -801,8 +1124,13 @@ const app = createApp({
         
         // 显示创建配置项对话框
         const showCreateItemDialog = () => {
+            // 确保设置 scopeId
+            setScopeId(null, 'CONFIG_ITEM');
+            
             itemDialog.visible = true;
             itemDialog.isEdit = false;
+            itemDialog.lockBizKey = null;
+            itemDialog.sessionId = null;
             Object.assign(itemDialog.form, {
                 categoryId: selectedCategoryId.value,
                 itemCode: '',
@@ -813,25 +1141,67 @@ const app = createApp({
         };
 
         // 编辑配置项
-        const editItem = (row) => {
-            itemDialog.visible = true;
-            itemDialog.isEdit = true;
+        const editItem = async (row) => {
+            try {
+                // 确保设置 scopeId
+                setScopeId(null, 'CONFIG_ITEM');
+                
+                // 如果已经持有锁（已编辑过），直接打开对话框
+                if (editedItems.value.has(row.id)) {
+                    itemDialog.visible = true;
+                    itemDialog.isEdit = true;
+                    itemDialog.lockBizKey = row.id;
+                    // sessionId 保持原值
+                    
+                    // 重置表单验证状态
+                    if (itemFormRef.value) {
+                        itemFormRef.value.clearValidate();
+                    }
 
-            // 重置表单验证状态
-            if (itemFormRef.value) {
-                itemFormRef.value.clearValidate();
+                    // 填充表单数据
+                    Object.assign(itemDialog.form, {
+                        id: row.id,
+                        categoryId: row.categoryId,
+                        itemCode: row.itemCode,
+                        itemName: row.itemName,
+                        itemValue: row.itemValue
+                    });
+
+                    console.log('继续编辑配置项（已持有锁）:', itemDialog.form);
+                    return;
+                }
+                
+                // 否则需要获取编辑锁
+                const res = await acquireEditLock(row.id, 30, 'CONFIG_ITEM');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+
+                itemDialog.visible = true;
+                itemDialog.isEdit = true;
+                itemDialog.lockBizKey = row.id;
+                itemDialog.sessionId = res.sessionId;
+
+                // 重置表单验证状态
+                if (itemFormRef.value) {
+                    itemFormRef.value.clearValidate();
+                }
+
+                // 填充表单数据
+                Object.assign(itemDialog.form, {
+                    id: row.id,
+                    categoryId: row.categoryId,
+                    itemCode: row.itemCode,
+                    itemName: row.itemName,
+                    itemValue: row.itemValue
+                });
+
+                console.log('编辑配置项:', itemDialog.form);
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
             }
-
-            // 填充表单数据
-            Object.assign(itemDialog.form, {
-                id: row.id,
-                categoryId: row.categoryId,
-                itemCode: row.itemCode,
-                itemName: row.itemName,
-                itemValue: row.itemValue
-            });
-
-            console.log('编辑配置项:', itemDialog.form);
         };
 
         // 提交配置项
@@ -855,9 +1225,22 @@ const app = createApp({
 
             try {
                 if (itemDialog.isEdit) {
-                    // 更新配置项功能需要后端添加对应的HTTP接口
-                    ElMessage.warning('更新配置项功能需要后端支持，请联系开发人员添加 update_config_item 接口');
-                    return;
+                    await request('/api/v1/config/update_config_item', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            itemId: itemDialog.form.id,
+                            categoryId: itemDialog.form.categoryId,
+                            itemCode: itemDialog.form.itemCode,
+                            itemName: itemDialog.form.itemName,
+                            itemValue: itemDialog.form.itemValue
+                        })
+                    });
+                    ElMessage.success('已更新（草稿）');
+                    
+                    // 标记为已编辑（持有锁，后续不再释放）
+                    if (itemDialog.lockBizKey) {
+                        editedItems.value.add(itemDialog.lockBizKey);
+                    }
                 } else {
                     await request('/api/v1/config/create_config_item', {
                         method: 'POST',
@@ -869,10 +1252,11 @@ const app = createApp({
                             creator: itemDialog.form.creator
                         })
                     });
-                    ElMessage.success('创建成功');
+                    ElMessage.success('已创建（草稿）');
                 }
 
-                // 关闭对话框
+                // 保存后关闭弹窗，但不释放锁（由 onClose 判断）
+                itemKeepLockOnClose.value = true;
                 itemDialog.visible = false;
 
                 // 清空搜索关键词
@@ -889,40 +1273,71 @@ const app = createApp({
         };
 
         // 删除配置项
-        const deleteItem = (row) => {
+        const deleteItem = async (row) => {
             console.log('准备删除配置项:', row);
-
-            ElMessageBox.confirm(
-                `确定要删除配置项"${row.itemName}"吗？`,
-                '确认删除',
-                {
-                    confirmButtonText: '确定',
-                    cancelButtonText: '取消',
-                    type: 'warning',
-                    dangerouslyUseHTMLString: false
+            
+            try {
+                // 确保设置 scopeId
+                setScopeId(null, 'CONFIG_ITEM');
+                
+                // 如果已经持有锁，可以直接删除；否则需要获取锁
+                let needReleaseLock = false;
+                if (!editedItems.value.has(row.id)) {
+                    const res = await acquireEditLock(row.id, 30, 'CONFIG_ITEM');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
                 }
-            ).then(async () => {
-                try {
-                    console.log('开始删除配置项:', row.id);
 
-                    await request(`/api/v1/config/delete_config_item?itemId=${row.id}`, {
-                        method: 'POST'
-                    });
+                ElMessageBox.confirm(
+                    `确定要删除配置项"${row.itemName}"吗？`,
+                    '确认删除',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning',
+                        dangerouslyUseHTMLString: false
+                    }
+                ).then(async () => {
+                    try {
+                        console.log('开始删除配置项:', row.id);
 
-                    ElMessage.success('删除成功');
-                    console.log('删除成功，刷新配置项列表');
+                        await request(`/api/v1/config/delete_config_item?itemId=${row.id}`, {
+                            method: 'POST'
+                        });
 
-                    // 清空搜索条件并刷新配置项列表
-                    itemSearch.keyword = '';
-                    await loadConfigItems(selectedCategoryId.value);
+                        ElMessage.success('已删除（草稿）');
+                        console.log('删除成功，刷新配置项列表');
 
-                } catch (error) {
-                    console.error('删除配置项失败:', error);
-                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
-                }
-            }).catch(() => {
-                console.log('用户取消删除');
-            });
+                        // 清空搜索条件并刷新配置项列表
+                        itemSearch.keyword = '';
+                        await loadConfigItems(selectedCategoryId.value);
+
+                        // 删除成功后，从已编辑集合中移除并释放锁
+                        editedItems.value.delete(row.id);
+                        await releaseEditLock(row.id, 'CONFIG_ITEM');
+
+                    } catch (error) {
+                        console.error('删除配置项失败:', error);
+                        ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                        // 删除失败：如果是临时获取的锁则释放，已持有的锁保持
+                        if (needReleaseLock) {
+                            try { await releaseEditLock(row.id, 'CONFIG_ITEM'); } catch {}
+                        }
+                    }
+                }).catch(() => {
+                    console.log('用户取消删除');
+                    // 用户取消删除：如果是临时获取的锁则释放，已持有的锁保持
+                    if (needReleaseLock) {
+                        releaseEditLock(row.id, 'CONFIG_ITEM');
+                    }
+                });
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
         };
 
         // 搜索配置项
@@ -964,9 +1379,50 @@ const app = createApp({
                 cancelButtonText: '取消',
                 type: 'warning',
             }).then(() => {
-                ElMessage.success('已退出登录');
-                // 这里可以添加退出登录的逻辑
+                try { localStorage.removeItem('username'); } catch {}
+                try { localStorage.removeItem('sessionId'); } catch {}
+                currentUser.value = '';
+                currentSessionId.value = null;
+                window.location.href = 'login.html';
             });
+        };
+        
+        // 可选：切换当前用户名（便于联调）
+        const setCurrentUsername = (name) => {
+            if (!name || !(name = String(name).trim())) {
+                // 跳转到登录页重新设置
+                try { localStorage.removeItem('username'); } catch {}
+                try { localStorage.removeItem('sessionId'); } catch {}
+                currentUser.value = '';
+                currentSessionId.value = null;
+                window.location.href = 'login.html';
+                return;
+            }
+            currentUser.value = name;
+            try { localStorage.setItem('username', name); } catch {}
+            // 切换用户后清除会话ID，避免继承上一用户的编辑会话
+            currentSessionId.value = null;
+            if (mainWorkHourDialog && typeof mainWorkHourDialog === 'object') {
+                mainWorkHourDialog.sessionId = null;
+            }
+            if (subWorkHourDialog && typeof subWorkHourDialog === 'object') {
+                subWorkHourDialog.sessionId = null;
+            }
+            if (categoryDialog && typeof categoryDialog === 'object') {
+                categoryDialog.sessionId = null;
+            }
+            if (itemDialog && typeof itemDialog === 'object') {
+                itemDialog.sessionId = null;
+            }
+        };
+
+        const promptSwitchUser = async () => {
+            // 改为跳转登录页进行切换
+            try { localStorage.removeItem('username'); } catch {}
+            try { localStorage.removeItem('sessionId'); } catch {}
+            currentUser.value = '';
+            currentSessionId.value = null;
+            window.location.href = 'login.html';
         };
         
         // ==================== 用法管理方法 ====================
@@ -986,10 +1442,10 @@ const app = createApp({
                 let apiUrl;
                 if (usageQuery.statusFilter === 'ALL') {
                     // 查询所有状态的用法
-                    apiUrl = `/ap1/v1/usage/query_all_usages?groupNodeId=${usageQuery.groupNodeId}`;
+                    apiUrl = `/api/v1/usage/query_all_usages?groupNodeId=${usageQuery.groupNodeId}`;
                 } else {
                     // 查询启用状态的用法（默认）
-                    apiUrl = `/ap1/v1/usage/query_usages?groupNodeId=${usageQuery.groupNodeId}`;
+                    apiUrl = `/api/v1/usage/query_usages?groupNodeId=${usageQuery.groupNodeId}`;
                 }
 
                 const data = await request(apiUrl, {
@@ -1073,18 +1529,16 @@ const app = createApp({
                     ElMessage.error('请输入父组节点ID');
                     return;
                 }
-                if (!usageDialog.form.groupId) {
-                    ElMessage.error('请输入系统分组ID');
-                    return;
-                }
+                // groupId 不再强制
                 if (!usageDialog.form.creator) {
                     ElMessage.error('请输入创建人');
                     return;
                 }
             }
 
-            // 验证配置组合
+            // 验证配置组合 + 判重
             if (usageDialog.form.combinations && usageDialog.form.combinations.length > 0) {
+                const seen = new Set();
                 for (let i = 0; i < usageDialog.form.combinations.length; i++) {
                     const combination = usageDialog.form.combinations[i];
                     if (!combination.combinationName) {
@@ -1095,8 +1549,16 @@ const app = createApp({
                         ElMessage.error(`第${i + 1}个配置组合必须选择至少一个配置项`);
                         return;
                     }
+                    const sig = makeConfigSignature(combination.configItemIds);
+                    if (seen.has(sig)) {
+                        ElMessage.error(`存在重复的配置组合（第${i + 1}个与前面某一项配置相同）`);
+                        return;
+                    }
+                    seen.add(sig);
                 }
             }
+
+            // 不再隐式补全/强制携带 groupId
 
             usageDialog.loading = true;
             console.log('开始提交用法:', usageDialog.form);
@@ -1108,22 +1570,21 @@ const app = createApp({
 
                 formData.append('usageName', usageDialog.form.usageName);
 
-                // 确保groupId是数字或null
-                if (usageDialog.form.groupId && usageDialog.form.groupId !== 'null') {
-                    formData.append('groupId', usageDialog.form.groupId);
-                }
+                // 不再附带 groupId
 
                 if (usageDialog.isEdit) {
                     formData.append('usageId', usageDialog.form.usageId);
                     if (usageDialog.form.explodedViewFile) {
                         formData.append('explodedViewFile', usageDialog.form.explodedViewFile);
                     }
+                    if (usageDialog.form.bizId) {
+                        formData.append('bizId', usageDialog.form.bizId);
+                    }
 
                     // 添加配置组合数据 - 使用数组形式
                     if (usageDialog.form.combinations && usageDialog.form.combinations.length > 0) {
                         usageDialog.form.combinations.forEach((combination, index) => {
                             formData.append(`combinations[${index}].combinationName`, combination.combinationName);
-                            formData.append(`combinations[${index}].sortOrder`, combination.sortOrder);
 
                             // 添加配置项ID列表
                             if (combination.configItemIds && combination.configItemIds.length > 0) {
@@ -1134,12 +1595,18 @@ const app = createApp({
                         });
                     }
 
-                    await request('/ap1/v1/usage/update_usage', {
+                    await request('/api/v1/usage/update_usage', {
                         method: 'POST',
                         body: formData,
                         isFormData: true
                     });
                     ElMessage.success('更新成功');
+                    
+                    // 如果实例详情对话框打开，刷新实例树以显示更新后的用法信息
+                    if (instanceDetailDialog.visible && instanceDetailDialog.data?.id) {
+                        console.log('刷新实例树以显示更新后的用法');
+                        await refreshTreeData('instance');
+                    }
                 } else {
                     // 确保必填字段不为null
                     if (usageDialog.form.instanceId && usageDialog.form.instanceId !== 'null') {
@@ -1154,6 +1621,9 @@ const app = createApp({
                     if (usageDialog.form.explodedViewFile) {
                         formData.append('explodedViewFile', usageDialog.form.explodedViewFile);
                     }
+                    if (usageDialog.form.bizId) {
+                        formData.append('bizId', usageDialog.form.bizId);
+                    }
 
                     // 添加配置组合数据 - 使用数组形式
                     if (usageDialog.form.combinations && usageDialog.form.combinations.length > 0) {
@@ -1161,7 +1631,6 @@ const app = createApp({
                         usageDialog.form.combinations.forEach((combination, index) => {
                             console.log(`配置组合[${index}]:`, combination.combinationName, '配置项数量:', combination.configItemIds?.length || 0);
                             formData.append(`combinations[${index}].combinationName`, combination.combinationName);
-                            formData.append(`combinations[${index}].sortOrder`, combination.sortOrder);
 
                             // 添加配置项ID列表
                             if (combination.configItemIds && combination.configItemIds.length > 0) {
@@ -1182,13 +1651,20 @@ const app = createApp({
                     }
 
                     console.log('准备发送创建用法请求...');
-                    const result = await request('/ap1/v1/usage/create_usage', {
+                    const result = await request('/api/v1/usage/create_usage', {
                         method: 'POST',
                         body: formData,
                         isFormData: true
                     });
                     console.log('创建用法请求成功，返回结果:', result);
                     ElMessage.success('创建成功');
+                    
+                    // 如果是从实例详情中创建的用法，刷新实例树以显示新创建的用法节点
+                    if (usageDialog.fromGroup && instanceDetailDialog.visible && instanceDetailDialog.data?.id) {
+                        console.log('刷新实例树以显示新创建的用法');
+                        await refreshTreeData('instance');
+                        ElMessage.success('用法已添加到实例树中');
+                    }
                 }
 
                 // 关闭对话框
@@ -1208,30 +1684,265 @@ const app = createApp({
             }
         };
 
-        // 查看用法详情
+        // 查看用法详情：点击时调用 get_usage_detail 获取基础信息与组合（含爆炸图路径）
+        // 防止重复请求用法详情
+        let viewUsageDetailLoading = false;
         const viewUsageDetail = async (row) => {
             try {
+                if (viewUsageDetailLoading) return;
+                viewUsageDetailLoading = true;
                 console.log('查看用法详情:', row.id, row.usageName);
-                const data = await request(`/ap1/v1/usage/get_usage_detail?usageId=${row.id}`);
-                console.log('获取用法详情数据:', data);
+                const data = await request(`/api/v1/usage/get_usage_detail?usageId=${row.id}`);
+                // data.usage 为 UsageBaseVO
+                const usageBase = data?.usage || {};
 
-                usageDetailDialog.usageId = row.id;
-                usageDetailDialog.usageName = row.usageName;
-                usageDetailDialog.status = row.status;
-                usageDetailDialog.createdTime = row.createdTime;
-                usageDetailDialog.updatedTime = row.updatedTime;
-                usageDetailDialog.explodedViewImg = row.explodedViewImg;
+                usageDetailDialog.usageId = usageBase.id || row.id;
+                usageDetailDialog.usageName = usageBase.usageName || row.usageName;
+                usageDetailDialog.status = usageBase.status || row.status;
+                usageDetailDialog.createdTime = usageBase.createdTime || row.createdTime;
+                usageDetailDialog.updatedTime = usageBase.updatedTime || row.updatedTime;
+                usageDetailDialog.explodedViewImg = usageBase.explodedViewImg || row.explodedViewImg;
+                usageDetailDialog.explodedViewPreviewUrl = '';
                 usageDetailDialog.combinations = data?.combinations || [];
+                usageDetailDialog.relatedParts = [];
                 usageDetailDialog.activeTab = 'basic';
                 usageDetailDialog.visible = true;
-                
-                // 加载关联的备件
-                loadRelatedParts(row.id);
-
-                console.log('获取用法详情成功，配置组合数量:', data?.combinations?.length || 0);
             } catch (error) {
                 console.error('获取用法详情失败:', error);
                 ElMessage.error('获取详情失败: ' + (error.message || '未知错误'));
+            } finally {
+                viewUsageDetailLoading = false;
+            }
+        };
+
+        // 详情页：显示新增配置组合对话框
+        const showCreateCombinationDialog = async () => {
+            try {
+                if (!usageDetailDialog.usageId) {
+                    ElMessage.warning('请先选择用法');
+                    return;
+                }
+                // 确保类别已加载
+                if (!Array.isArray(categories.value) || categories.value.length === 0) {
+                    await loadCategories();
+                }
+                combinationCreateDialog.form = {
+                    combinationName: '',
+                    configItemIds: [],
+                    activeTab: (categories.value[0]?.id || 1).toString(),
+                    categoryConfigItems: {}
+                };
+                combinationCreateDialog.visible = true;
+            } catch (e) {
+                console.error('打开新增组合对话框失败:', e);
+            }
+        };
+
+        // 详情页：提交新增配置组合
+        const submitCreateCombination = async () => {
+            // 简单校验
+            const form = combinationCreateDialog.form;
+            if (!form.combinationName) {
+                ElMessage.error('请输入组合名称');
+                return;
+            }
+            if (!form.configItemIds || form.configItemIds.length === 0) {
+                ElMessage.error('请选择至少一个配置项');
+                return;
+            }
+            // 补齐后端所需基础字段（仅 usageName）
+            const baseUsageName = usageDetailDialog.usageName;
+            if (!baseUsageName) {
+                ElMessage.error('缺少用法名称，无法提交');
+                return;
+            }
+            // 与当前用法已存在的组合判重（按配置项集合）
+            try {
+                const existingSigs = new Set(
+                    (usageDetailDialog.combinations || []).map(c => {
+                        const itemIds = Array.isArray(c.configItems) ? c.configItems.map(it => Number(it.id)) : [];
+                        return makeConfigSignature(itemIds);
+                    })
+                );
+                const newSig = makeConfigSignature(form.configItemIds);
+                if (existingSigs.has(newSig)) {
+                    ElMessage.error('该配置组合与已存在组合完全相同，请勿重复添加');
+                    return;
+                }
+            } catch {}
+            combinationCreateDialog.loading = true;
+            try {
+                const fd = new FormData();
+                fd.append('usageId', usageDetailDialog.usageId);
+                fd.append('usageName', baseUsageName);
+                // 仅新增一个组合
+                fd.append('combinations[0].combinationName', form.combinationName);
+                form.configItemIds.forEach((itemId, idx) => {
+                    fd.append(`combinations[0].configItemIds[${idx}]`, itemId);
+                });
+
+                await request('/api/v1/usage/update_usage', {
+                    method: 'POST',
+                    body: fd,
+                    isFormData: true
+                });
+                ElMessage.success('新增配置组合成功');
+                combinationCreateDialog.visible = false;
+                await reloadUsageDetailIfOpen();
+            } catch (e) {
+                console.error('新增配置组合失败:', e);
+                ElMessage.error('新增失败: ' + (e.message || '未知错误'));
+            } finally {
+                combinationCreateDialog.loading = false;
+            }
+        };
+
+        // 详情页：显示编辑配置组合对话框
+        const showEditCombinationDialog = async (combination) => {
+            try {
+                if (!usageDetailDialog.usageId) {
+                    ElMessage.warning('请先选择用法');
+                    return;
+                }
+                // 确保类别已加载
+                if (!Array.isArray(categories.value) || categories.value.length === 0) {
+                    await loadCategories();
+                }
+                const firstCategory = categories.value[0]?.id;
+                const selectedIds = Array.isArray(combination.configItems)
+                    ? combination.configItems.map(item => Number(item.id)).filter(Boolean)
+                    : [];
+                combinationEditDialog.form = {
+                    combinationId: combination.id,
+                    combinationName: combination.combinationName || '',
+                    configItemIds: selectedIds,
+                    activeTab: (firstCategory || 1).toString(),
+                    categoryConfigItems: {}
+                };
+                combinationEditDialog.visible = true;
+            } catch (e) {
+                console.error('打开编辑组合对话框失败:', e);
+            }
+        };
+
+        // 详情页：提交编辑配置组合
+        const submitEditCombination = async () => {
+            const form = combinationEditDialog.form;
+            if (!form.combinationName) {
+                ElMessage.error('请输入组合名称');
+                return;
+            }
+            if (!form.configItemIds || form.configItemIds.length === 0) {
+                ElMessage.error('请选择至少一个配置项');
+                return;
+            }
+            // 补齐后端所需基础字段（仅 usageName）
+            const baseUsageName = usageDetailDialog.usageName;
+            if (!baseUsageName) {
+                ElMessage.error('缺少用法名称，无法提交');
+                return;
+            }
+            combinationEditDialog.loading = true;
+            try {
+                const fd = new FormData();
+                fd.append('usageId', usageDetailDialog.usageId);
+                fd.append('usageName', baseUsageName);
+                // 携带组合ID以原地更新
+                if (form.combinationId != null) {
+                    fd.append('combinations[0].combinationId', form.combinationId);
+                }
+                fd.append('combinations[0].combinationName', form.combinationName);
+                form.configItemIds.forEach((itemId, idx) => {
+                    fd.append(`combinations[0].configItemIds[${idx}]`, itemId);
+                });
+
+                await request('/api/v1/usage/update_usage', {
+                    method: 'POST',
+                    body: fd,
+                    isFormData: true
+                });
+                ElMessage.success('更新配置组合成功');
+                combinationEditDialog.visible = false;
+                await reloadUsageDetailIfOpen();
+            } catch (e) {
+                console.error('更新配置组合失败:', e);
+                ElMessage.error('更新失败: ' + (e.message || '未知错误'));
+            } finally {
+                combinationEditDialog.loading = false;
+            }
+        };
+
+        // 基本信息编辑：复用现有用法编辑框并预填
+        const editCurrentUsage = () => {
+            try {
+                usageDialog.visible = true;
+                usageDialog.isEdit = true;
+                Object.assign(usageDialog.form, {
+                    usageId: usageDetailDialog.usageId,
+                    usageName: usageDetailDialog.usageName,
+                    explodedViewFile: null
+                });
+                // 编辑仅允许修改名称，其余字段不在此对话框展示/修改
+            } catch (e) {
+                console.error('打开基本信息编辑失败:', e);
+            }
+        };
+
+        // 详情标签点击：按需拉取配置组合、备件、爆炸图等
+        const onUsageDetailTabClick = async (pane) => {
+            const tab = pane?.paneName || pane?.props?.name || usageDetailDialog.activeTab;
+            const usageId = usageDetailDialog.usageId;
+            if (!usageId) return;
+
+            if (tab === 'config') {
+                // 组合已在打开详情时一并返回，避免重复请求
+                return;
+            } else if (tab === 'parts') {
+                await loadRelatedParts(usageId);
+            } else if (tab === 'exploded') {
+                // 若有路径，通过下载接口获取 Blob 并生成预览地址
+                const path = usageDetailDialog.explodedViewImg;
+                if (!path) return;
+                try {
+                    const url = getFileDownloadUrl(path);
+                    const res = await fetch(url, {
+                        method: 'GET',
+                        headers: {
+                            'Accept': 'application/octet-stream',
+                            'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                            ...(() => { const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })()); return sid ? { 'x-session-id': String(sid) } : {}; })()
+                        }
+                    });
+                    if (!res.ok) throw new Error(`下载失败: ${res.status}`);
+                    const blob = await res.blob();
+                    if (usageDetailDialog.explodedViewPreviewUrl) URL.revokeObjectURL(usageDetailDialog.explodedViewPreviewUrl);
+                    usageDetailDialog.explodedViewPreviewUrl = URL.createObjectURL(blob);
+                } catch (e) {
+                    console.error('加载爆炸图预览失败:', e);
+                    ElMessage.error('加载爆炸图失败: ' + (e.message || '未知错误'));
+                }
+            }
+        };
+
+        // 若详情窗开启，刷新当前用法详情（基础信息、组合与爆炸图路径）
+        const reloadUsageDetailIfOpen = async () => {
+            if (!usageDetailDialog.visible || !usageDetailDialog.usageId) return;
+            try {
+                const data = await request(`/api/v1/usage/get_usage_detail?usageId=${usageDetailDialog.usageId}`);
+                const usageBase = data?.usage || {};
+                usageDetailDialog.usageName = usageBase.usageName || usageDetailDialog.usageName;
+                usageDetailDialog.status = usageBase.status || usageDetailDialog.status;
+                usageDetailDialog.createdTime = usageBase.createdTime || usageDetailDialog.createdTime;
+                usageDetailDialog.updatedTime = usageBase.updatedTime || new Date().toISOString();
+                usageDetailDialog.explodedViewImg = usageBase.explodedViewImg || usageDetailDialog.explodedViewImg;
+                usageDetailDialog.combinations = data?.combinations || usageDetailDialog.combinations;
+                // 重置预览，避免显示陈旧图片
+                if (usageDetailDialog.explodedViewPreviewUrl) {
+                    URL.revokeObjectURL(usageDetailDialog.explodedViewPreviewUrl);
+                    usageDetailDialog.explodedViewPreviewUrl = '';
+                }
+            } catch (e) {
+                console.warn('刷新用法详情失败:', e);
             }
         };
         
@@ -1340,7 +2051,12 @@ const app = createApp({
             try {
                 // 使用原生fetch下载文件
                 const response = await fetch(`${API_BASE}/api/v1/usage_part/download_template`, {
-                    method: 'GET'
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/octet-stream',
+                        'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                        ...(() => { const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })()); return sid ? { 'x-session-id': String(sid) } : {}; })()
+                    }
                 });
                 
                 if (!response.ok) {
@@ -1428,13 +2144,61 @@ const app = createApp({
         };
 
         // 查看爆炸图
-        const viewExplodedImage = (row) => {
-            if (row.downloadUrl) {
-                imageDialog.imageUrl = row.downloadUrl;
-                imageDialog.visible = true;
-                console.log('查看爆炸图:', row.downloadUrl);
-            } else {
-                ElMessage.warning('该用法没有爆炸图');
+        const viewExplodedImage = async (row) => {
+            try {
+                const path = row.explodedViewImg || row.downloadUrl;
+                if (!path) {
+                    ElMessage.warning('该用法没有爆炸图');
+                    return;
+                }
+                
+                ElMessage.info('正在下载爆炸图...');
+                
+                const url = getFileDownloadUrl(path);
+                const res = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/octet-stream',
+                        'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                        ...(() => { const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })()); return sid ? { 'x-session-id': String(sid) } : {}; })()
+                    }
+                });
+                
+                if (!res.ok) throw new Error(`下载失败: ${res.status}`);
+                
+                const blob = await res.blob();
+                const contentDisposition = res.headers.get('Content-Disposition');
+                let filename = 'exploded-view.png';
+                
+                // 尝试从响应头获取文件名
+                if (contentDisposition) {
+                    const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+                    if (filenameMatch && filenameMatch[1]) {
+                        filename = filenameMatch[1].replace(/['"]/g, '');
+                    }
+                } else {
+                    // 从路径中提取文件名
+                    const pathParts = path.split('/');
+                    if (pathParts.length > 0) {
+                        filename = pathParts[pathParts.length - 1];
+                    }
+                }
+                
+                const a = document.createElement('a');
+                const objectUrl = window.URL.createObjectURL(blob);
+                a.href = objectUrl;
+                a.download = filename;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(objectUrl);
+                document.body.removeChild(a);
+                
+                ElMessage.success('下载成功');
+                console.log('下载爆炸图:', path, '文件名:', filename);
+            } catch (e) {
+                console.error('下载爆炸图失败:', e);
+                ElMessage.error(e.message || '下载失败');
             }
         };
         
@@ -1485,7 +2249,7 @@ const app = createApp({
                 
                 console.log('删除配置组合:', combination.id);
                 // 发送请求删除配置组合
-                await request(`/ap1/v1/usage/delete_combination?combinationId=${combination.id}`, {
+                await request(`/api/v1/usage/delete_combination?combinationId=${combination.id}`, {
                     method: 'POST'
                 });
                 
@@ -1518,13 +2282,20 @@ const app = createApp({
                 );
 
                 console.log('删除用法:', row.id);
-                await request(`/ap1/v1/usage/delete_usage?usageId=${row.id}`, {
+                await request(`/api/v1/usage/delete_usage?usageId=${row.id}`, {
                     method: 'POST'
                 });
 
                 ElMessage.success('删除成功，可在"仅已删除"状态中恢复');
+                
                 // 重新查询列表
                 await queryUsages();
+                
+                // 如果实例详情对话框打开，刷新实例树以移除被删除的用法节点
+                if (instanceDetailDialog.visible && instanceDetailDialog.data?.id) {
+                    console.log('刷新实例树以移除被删除的用法');
+                    await refreshTreeData('instance');
+                }
             } catch (error) {
                 if (error !== 'cancel') {
                     console.error('删除用法失败:', error);
@@ -1547,7 +2318,7 @@ const app = createApp({
                 );
 
                 console.log('恢复用法:', row.id);
-                await request(`/ap1/v1/usage/restore_usage?usageId=${row.id}`, {
+                await request(`/api/v1/usage/restore_usage?usageId=${row.id}`, {
                     method: 'POST'
                 });
 
@@ -1565,28 +2336,41 @@ const app = createApp({
         // 处理文件选择
         const handleFileChange = (file) => {
             usageDialog.form.explodedViewFile = file.raw;
-            console.log('选择文件:', file.name);
+            // 为文件上传绑定业务ID（bizId），参考车型图标上传
+            if (!usageDialog.form.bizId) {
+                usageDialog.form.bizId = generateUuidV4();
+            }
         };
 
         // 添加配置组合
-        const addCombination = () => {
+        const addCombination = async () => {
+            // 若配置类别未加载，则先加载一次（与配置页面一致的接口）
+            if (!Array.isArray(categories.value) || categories.value.length === 0) {
+                try {
+                    const data = await request('/api/v1/config/get_categories');
+                    categories.value = Array.isArray(data) ? data : [];
+                } catch (e) {
+                    ElMessage.error('加载配置类别失败');
+                }
+            }
+
             usageDialog.form.combinations.push({
                 combinationName: '',
-                sortOrder: usageDialog.form.combinations.length + 1,
                 configItemIds: [],
                 activeTab: categories.value.length > 0 ? categories.value[0].id.toString() : '1',
                 categoryConfigItems: {} // 存储各个类别的配置项 {categoryId: [items]}
             });
-            console.log('添加配置组合，当前数量:', usageDialog.form.combinations.length);
+            // 预加载首个类别的配置项，提升可用性
+            const combination = usageDialog.form.combinations[usageDialog.form.combinations.length - 1];
+            const firstCategoryId = categories.value.length > 0 ? categories.value[0].id : null;
+            if (firstCategoryId) {
+                await loadConfigItemsForCategory(combination, firstCategoryId);
+            }
         };
 
         // 移除配置组合
         const removeCombination = (index) => {
             usageDialog.form.combinations.splice(index, 1);
-            // 重新排序
-            usageDialog.form.combinations.forEach((combination, idx) => {
-                combination.sortOrder = idx + 1;
-            });
             console.log('移除配置组合，当前数量:', usageDialog.form.combinations.length);
         };
 
@@ -1712,18 +2496,53 @@ const app = createApp({
             });
         };
 
-        // 编辑模板
-        const editTemplate = (row) => {
-            templateDialog.visible = true;
-            templateDialog.isEdit = true;
-            Object.assign(templateDialog.form, {
-                templateId: row.id,
-                templateCode: row.templateCode,
-                templateName: row.templateName,
-                templateDesc: row.templateDesc,
-                version: row.version
-            });
-            console.log('编辑模板:', templateDialog.form);
+        // 编辑模板（带编辑锁）
+        const editTemplate = async (row) => {
+            try {
+                // 如果已持有锁（已编辑过），直接打开对话框
+                if (permanentlyLockedTemplates.has(row.id)) {
+                    templateDialog.visible = true;
+                    templateDialog.isEdit = true;
+                    templateDialog.lockBizKey = null;
+                    templateDialog.sessionId = null;
+                    Object.assign(templateDialog.form, {
+                        templateId: row.id,
+                        templateCode: row.templateCode,
+                        templateName: row.templateName,
+                        templateDesc: row.templateDesc,
+                        version: row.version
+                    });
+                    console.log(`模板[${row.id}]已持有草稿锁，直接打开编辑对话框`);
+                    return;
+                }
+
+                // 否则需要获取编辑锁
+                const res = await acquireEditLock(row.id, 30, 'TEMPLATE_STRUCTURE');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(
+                        `该模板正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                        '占用中',
+                        { type: 'info' }
+                    );
+                    return;
+                }
+
+                templateDialog.visible = true;
+                templateDialog.isEdit = true;
+                templateDialog.lockBizKey = row.id;
+                templateDialog.sessionId = res.sessionId;
+                Object.assign(templateDialog.form, {
+                    templateId: row.id,
+                    templateCode: row.templateCode,
+                    templateName: row.templateName,
+                    templateDesc: row.templateDesc,
+                    version: row.version
+                });
+                console.log('获取模板编辑锁成功，打开编辑对话框');
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
         };
 
         // 复制模板（创建新版本）
@@ -1736,7 +2555,7 @@ const app = createApp({
                     inputErrorMessage: '版本号不能为空'
                 }).then(async ({ value }) => {
                     console.log('复制模板版本:', row.id, '新版本:', value);
-                    await request('/api/v1/structure/template/create_new_version', {
+                    const result = await request('/api/v1/structure/template/create_new_version', {
                         method: 'POST',
                         body: JSON.stringify({
                             templateId: row.id,
@@ -1744,7 +2563,8 @@ const app = createApp({
                             creator: '管理员'
                         })
                     });
-                    ElMessage.success('复制成功');
+                    console.log('创建新版本草稿成功:', result);
+                    ElMessage.success('已创建模板版本草稿（节点将在审核通过后复制）');
                     await queryTemplates();
                 });
             } catch (error) {
@@ -1755,12 +2575,27 @@ const app = createApp({
             }
         };
 
-        // 切换模板状态
+        // 切换模板状态（带编辑锁）- 统一使用 editTemplateStatus API
         const toggleTemplateStatus = async (row) => {
-            const newStatus = row.status === 'ENABLED' ? 'DISABLED' : 'ENABLED';
-            const action = newStatus === 'ENABLED' ? '启用' : '禁用';
-
+            let needReleaseLock = false;
             try {
+                const newStatus = row.status === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+                const action = newStatus === 'ENABLED' ? '启用' : '禁用';
+
+                // 如果已经持有锁，可以直接操作；否则需要获取锁
+                if (!permanentlyLockedTemplates.has(row.id)) {
+                    const res = await acquireEditLock(row.id, 30, 'TEMPLATE_STRUCTURE');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(
+                            `该模板正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                            '占用中',
+                            { type: 'info' }
+                        );
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
+                }
+
                 await ElMessageBox.confirm(
                     `确定要${action}模板"${row.templateName}"吗？`,
                     `${action}确认`,
@@ -1771,18 +2606,37 @@ const app = createApp({
                     }
                 );
 
-                console.log(`${action}模板:`, row.id);
-                await request(`/api/v1/structure/template/${newStatus === 'ENABLED' ? 'enable' : 'disable'}_template`, {
+                console.log(`${action}模板:`, row.id, '新状态:', newStatus);
+                // 统一调用 edit_template_status API
+                await request('/api/v1/structure/template/edit_template_status', {
                     method: 'POST',
-                    body: JSON.stringify({ templateId: row.id })
+                    body: JSON.stringify({
+                        templateId: row.id,
+                        status: newStatus
+                    })
                 });
 
-                ElMessage.success(`${action}成功`);
+                ElMessage.success(`${action}成功（草稿）`);
+
+                // 操作成功后，将此模板记录到持久锁定集合
+                permanentlyLockedTemplates.add(row.id);
+                needReleaseLock = false; // 不再释放锁
+                console.log(`模板[${row.id}]进入草稿锁定状态，后续不再释放锁`);
+
                 await queryTemplates();
             } catch (error) {
                 if (error !== 'cancel') {
-                    console.error(`${action}模板失败:`, error);
-                    ElMessage.error(`${action}失败: ` + (error.message || '未知错误'));
+                    console.error('切换模板状态失败:', error);
+                    ElMessage.error('操作失败: ' + (error.message || '未知错误'));
+                }
+                // 操作失败：如果是临时获取的锁则释放，已持有的锁保持
+                if (error !== 'cancel' && needReleaseLock) {
+                    await releaseEditLock(row.id, 'TEMPLATE_STRUCTURE');
+                }
+            } finally {
+                // 如果用户取消或失败，且是临时锁，需要释放
+                if (needReleaseLock) {
+                    await releaseEditLock(row.id, 'TEMPLATE_STRUCTURE');
                 }
             }
         };
@@ -1795,6 +2649,7 @@ const app = createApp({
 
                 templateDetailDialog.data = data;
                 templateDetailDialog.templateName = row.templateName;
+                templateDetailDialog.templateId = row.id;
                 templateDetailDialog.visible = true;
 
                 console.log('获取模板详情成功，数据结构:', data);
@@ -1808,12 +2663,413 @@ const app = createApp({
             }
         };
 
+        // ==================== 模板节点草稿操作方法 ====================
+
+        // 编辑模板节点（草稿模式）
+        const editTemplateNodeDraft = async (node) => {
+            try {
+                currentScopeId.value = 'TEMPLATE_STRUCTURE';
+
+                // 如果已持有锁（已编辑过），直接打开对话框
+                if (permanentlyLockedTemplateNodes.has(node.id)) {
+                    templateNodeEditDialog.visible = true;
+                    templateNodeEditDialog.lockBizKey = null;
+                    templateNodeEditDialog.sessionId = null;
+                    Object.assign(templateNodeEditDialog.form, {
+                        nodeId: node.id,
+                        nodeName: node.nodeName,
+                        nodeNameEn: node.nodeNameEn || '',
+                        sortOrder: node.sortOrder || 0
+                    });
+                    console.log(`节点[${node.id}]已持有草稿锁，直接打开编辑对话框`);
+                    return;
+                }
+
+                // 否则，获取编辑锁
+                const res = await acquireEditLock(node.id, 30, 'TEMPLATE_STRUCTURE_NODE');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(
+                        `该节点正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                        '占用中',
+                        { type: 'info' }
+                    );
+                    return;
+                }
+
+                templateNodeEditDialog.visible = true;
+                templateNodeEditDialog.lockBizKey = node.id;
+                templateNodeEditDialog.sessionId = res.sessionId;
+                Object.assign(templateNodeEditDialog.form, {
+                    nodeId: node.id,
+                    nodeName: node.nodeName,
+                    nodeNameEn: node.nodeNameEn || '',
+                    sortOrder: node.sortOrder || 0
+                });
+
+                console.log('获取节点编辑锁成功，打开编辑对话框');
+            } catch (error) {
+                console.error('编辑节点失败:', error);
+                ElMessage.error('编辑失败: ' + (error.message || '未知错误'));
+            }
+        };
+
+        // 提交节点编辑（草稿模式）
+        const submitTemplateNodeEdit = async () => {
+            templateNodeEditDialog.loading = true;
+            try {
+                await request('/api/v1/structure/template/update_node', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        nodeId: templateNodeEditDialog.form.nodeId,
+                        nodeName: templateNodeEditDialog.form.nodeName,
+                        nodeNameEn: templateNodeEditDialog.form.nodeNameEn,
+                        sortOrder: templateNodeEditDialog.form.sortOrder
+                    })
+                });
+
+                ElMessage.success('更新节点成功（草稿）');
+
+                // 操作成功后，标记为持久锁定
+                const nodeId = templateNodeEditDialog.form.nodeId;
+                permanentlyLockedTemplateNodes.add(nodeId);
+                console.log(`节点[${nodeId}]进入草稿锁定状态，后续不再释放锁`);
+
+                templateNodeEditDialog.visible = false;
+                templateNodeEditDialog.lockBizKey = null;
+                templateNodeEditDialog.sessionId = null;
+
+                // 刷新模板详情
+                await refreshTemplateDetail();
+            } catch (error) {
+                console.error('更新节点失败:', error);
+                ElMessage.error('更新失败: ' + (error.message || '未知错误'));
+            } finally {
+                templateNodeEditDialog.loading = false;
+            }
+        };
+
+        // 移动模板节点（调整排序）
+        const moveTemplateNode = async (node) => {
+            let needReleaseLock = false;
+            try {
+                // 如果未持有锁，需要先获取锁
+                if (!permanentlyLockedTemplateNodes.has(node.id)) {
+                    const res = await acquireEditLock(node.id, 30, 'TEMPLATE_STRUCTURE_NODE');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(
+                            `该节点正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                            '占用中',
+                            { type: 'info' }
+                        );
+                        return;
+                    }
+                    needReleaseLock = true;
+                }
+
+                const { value: newSortOrder } = await ElMessageBox.prompt(
+                    `请输入新的排序值（当前：${node.sortOrder || 0}）`,
+                    '移动节点',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        inputPattern: /^\d+$/,
+                        inputErrorMessage: '请输入有效的数字'
+                    }
+                );
+
+                currentScopeId.value = 'TEMPLATE_STRUCTURE';
+
+                await request('/api/v1/structure/template/move_node', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        nodeId: node.id,
+                        sortOrder: parseInt(newSortOrder)
+                    })
+                });
+
+                ElMessage.success('移动节点成功（草稿）');
+
+                // 操作成功后，将此节点记录到持久锁定集合
+                permanentlyLockedTemplateNodes.add(node.id);
+                needReleaseLock = false; // 成功后不再释放锁
+                console.log(`节点[${node.id}]进入草稿锁定状态，后续不再释放锁`);
+
+                await refreshTemplateDetail();
+            } catch (error) {
+                if (error === 'cancel') {
+                    console.log('用户取消了移动操作');
+                } else {
+                    console.error('移动节点失败:', error);
+                    ElMessage.error('移动失败: ' + (error.message || '未知错误'));
+                }
+            } finally {
+                // 如果需要释放锁（操作未成功提交），则释放
+                if (needReleaseLock) {
+                    await releaseEditLock(node.id, 'TEMPLATE_STRUCTURE_NODE');
+                    console.log(`节点[${node.id}]编辑锁已释放（未提交）`);
+                }
+            }
+        };
+
+        // 删除模板节点（草稿模式，级联删除）
+        const deleteTemplateNode = async (node) => {
+            console.log('deleteTemplateNode 开始执行, nodeId=', node.id, 'nodeName=', node.nodeName);
+            let needReleaseLock = false;
+            try {
+                // 如果未持有锁，需要先获取锁
+                if (!permanentlyLockedTemplateNodes.has(node.id)) {
+                    console.log('节点未持有锁，开始获取锁...');
+                    const res = await acquireEditLock(node.id, 30, 'TEMPLATE_STRUCTURE_NODE');
+                    console.log('获取锁结果:', res);
+                    if (!res || !res.success) {
+                        console.log('锁获取失败，节点被占用');
+                        ElMessageBox.alert(
+                            `该节点正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                            '占用中',
+                            { type: 'info' }
+                        );
+                        return;
+                    }
+                    console.log('锁获取成功');
+                    needReleaseLock = true;
+                } else {
+                    console.log('节点已持有永久锁，跳过锁获取');
+                }
+
+                console.log('显示删除确认对话框...');
+                await ElMessageBox.confirm(
+                    `确定要删除节点 "${node.nodeName}" 吗？此操作将级联删除所有子节点！`,
+                    '删除确认',
+                    {
+                        confirmButtonText: '确定删除',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }
+                );
+
+                console.log('用户已确认删除，准备发送请求...');
+                currentScopeId.value = 'TEMPLATE_STRUCTURE';
+
+                console.log('发送删除请求: /api/v1/structure/template/delete_node?nodeId=' + node.id);
+                await request(`/api/v1/structure/template/delete_node?nodeId=${node.id}`, {
+                    method: 'POST'
+                });
+
+                console.log('删除请求成功');
+                ElMessage.success('删除节点成功（草稿）');
+
+                // 操作成功后，将此节点记录到持久锁定集合
+                permanentlyLockedTemplateNodes.add(node.id);
+                needReleaseLock = false; // 成功后不再释放锁
+                console.log(`节点[${node.id}]进入草稿锁定状态，后续不再释放锁`);
+
+                await refreshTemplateDetail();
+            } catch (error) {
+                if (error === 'cancel') {
+                    console.log('用户取消了删除操作');
+                } else {
+                    console.error('删除节点失败:', error);
+                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                }
+            } finally {
+                // 如果需要释放锁（操作未成功提交），则释放
+                if (needReleaseLock) {
+                    await releaseEditLock(node.id, 'TEMPLATE_STRUCTURE_NODE');
+                    console.log(`节点[${node.id}]编辑锁已释放（未提交）`);
+                }
+            }
+        };
+
+        // 切换节点状态（启用/禁用，草稿模式）
+        const toggleTemplateNodeStatus = async (node) => {
+            const newStatus = node.status === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+            const action = newStatus === 'ENABLED' ? '启用' : '禁用';
+            let needReleaseLock = false;
+
+            try {
+                // 如果未持有锁，需要先获取锁
+                if (!permanentlyLockedTemplateNodes.has(node.id)) {
+                    const res = await acquireEditLock(node.id, 30, 'TEMPLATE_STRUCTURE_NODE');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(
+                            `该节点正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                            '占用中',
+                            { type: 'info' }
+                        );
+                        return;
+                    }
+                    needReleaseLock = true;
+                }
+
+                await ElMessageBox.confirm(
+                    `确定要${action}节点 "${node.nodeName}" 吗？此操作将级联影响所有子节点！`,
+                    `${action}确认`,
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }
+                );
+
+                currentScopeId.value = 'TEMPLATE_STRUCTURE';
+
+                const apiPath = newStatus === 'ENABLED' 
+                    ? '/api/v1/structure/template/enable_node' 
+                    : '/api/v1/structure/template/disable_node';
+
+                await request(`${apiPath}?nodeId=${node.id}`, {
+                    method: 'POST'
+                });
+
+                ElMessage.success(`${action}节点成功（草稿）`);
+
+                // 操作成功后，将此节点记录到持久锁定集合
+                permanentlyLockedTemplateNodes.add(node.id);
+                needReleaseLock = false; // 成功后不再释放锁
+                console.log(`节点[${node.id}]进入草稿锁定状态，后续不再释放锁`);
+
+                await refreshTemplateDetail();
+            } catch (error) {
+                if (error === 'cancel') {
+                    console.log(`用户取消了${action}操作`);
+                } else {
+                    console.error(`${action}节点失败:`, error);
+                    ElMessage.error(`${action}失败: ` + (error.message || '未知错误'));
+                }
+            } finally {
+                // 如果需要释放锁（操作未成功提交），则释放
+                if (needReleaseLock) {
+                    await releaseEditLock(node.id, 'TEMPLATE_STRUCTURE_NODE');
+                    console.log(`节点[${node.id}]编辑锁已释放（未提交）`);
+                }
+            }
+        };
+
+        // 刷新模板详情
+        const refreshTemplateDetail = async () => {
+            if (templateDetailDialog.templateId) {
+                try {
+                    const data = await request(`/api/v1/structure/template/get_template_detail?templateId=${templateDetailDialog.templateId}`);
+                    templateDetailDialog.data = data;
+                    console.log('刷新模板详情成功');
+                } catch (error) {
+                    console.error('刷新模板详情失败:', error);
+                }
+            }
+        };
+
+        // 节点编辑对话框关闭时的处理
+        // 模板对话框关闭时的处理
+        const onTemplateDialogClosed = async () => {
+            // 如果模板已提交过草稿（在 permanentlyLockedTemplates 中），不释放锁
+            if (templateDialog.form.templateId && permanentlyLockedTemplates.has(templateDialog.form.templateId)) {
+                console.log(`模板[${templateDialog.form.templateId}]已提交草稿，关闭对话框时不释放锁`);
+                return;
+            }
+
+            // 如果有锁且 sessionId，释放锁
+            if (templateDialog.lockBizKey && templateDialog.sessionId) {
+                try {
+                    await releaseEditLock(
+                        templateDialog.lockBizKey,
+                        'TEMPLATE_STRUCTURE'
+                    );
+                    console.log(`释放模板编辑锁成功: ${templateDialog.lockBizKey}`);
+                } catch (error) {
+                    console.error('释放模板编辑锁失败:', error);
+                }
+            }
+        };
+
+        const onTemplateNodeEditDialogClosed = async () => {
+            // 如果节点已提交过草稿（在 permanentlyLockedTemplateNodes 中），不释放锁
+            if (permanentlyLockedTemplateNodes.has(templateNodeEditDialog.form.nodeId)) {
+                console.log(`节点[${templateNodeEditDialog.form.nodeId}]已提交草稿，关闭对话框时不释放锁`);
+                return;
+            }
+
+            // 如果有锁且 sessionId，释放锁
+            if (templateNodeEditDialog.lockBizKey && templateNodeEditDialog.sessionId) {
+                try {
+                    await releaseEditLock(
+                        templateNodeEditDialog.lockBizKey,
+                        'TEMPLATE_STRUCTURE_NODE'
+                    );
+                    console.log(`释放节点编辑锁成功: ${templateNodeEditDialog.lockBizKey}`);
+                } catch (error) {
+                    console.error('释放节点编辑锁失败:', error);
+                }
+            }
+        };
+
+        // 删除模板（带编辑锁）- 统一使用 editTemplateStatus API
+        const deleteTemplate = async (row) => {
+            let needReleaseLock = false;
+            try {
+                // 如果已经持有锁，可以直接操作；否则需要获取锁
+                if (!permanentlyLockedTemplates.has(row.id)) {
+                    const res = await acquireEditLock(row.id, 30, 'TEMPLATE_STRUCTURE');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(
+                            `该模板正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`,
+                            '占用中',
+                            { type: 'info' }
+                        );
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
+                }
+
+                await ElMessageBox.confirm(
+                    `确定要删除模板 "${row.templateName}" 吗？此操作将生成删除草稿！`,
+                    '删除确认',
+                    {
+                        confirmButtonText: '确定删除',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }
+                );
+
+                console.log('删除模板:', row.id, '状态改为: DELETED');
+                // 统一调用 edit_template_status API，将状态改为 DELETED
+                await request('/api/v1/structure/template/edit_template_status', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        templateId: row.id,
+                        status: 'DELETED'
+                    })
+                });
+                ElMessage.success('删除成功（草稿）');
+
+                // 操作成功后，将此模板记录到持久锁定集合
+                permanentlyLockedTemplates.add(row.id);
+                needReleaseLock = false; // 不再释放锁
+                console.log(`模板[${row.id}]进入草稿锁定状态，后续不再释放锁`);
+
+                await queryTemplates();
+            } catch (error) {
+                if (error !== 'cancel') {
+                    console.error('删除模板失败:', error);
+                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                }
+                // 操作失败：如果是临时获取的锁则释放，已持有的锁保持
+                if (error !== 'cancel' && needReleaseLock) {
+                    await releaseEditLock(row.id, 'TEMPLATE_STRUCTURE');
+                }
+            } finally {
+                // 如果用户取消或失败，且是临时锁，需要释放
+                if (needReleaseLock) {
+                    await releaseEditLock(row.id, 'TEMPLATE_STRUCTURE');
+                }
+            }
+        };
+
         // 提交模板
         const submitTemplate = async () => {
             templateDialog.loading = true;
             try {
                 if (templateDialog.isEdit) {
-                    // 更新模板
+                    // 更新模板（草稿）
                     await request('/api/v1/structure/template/update_template', {
                         method: 'POST',
                         body: JSON.stringify({
@@ -1822,9 +3078,30 @@ const app = createApp({
                             templateDesc: templateDialog.form.templateDesc
                         })
                     });
-                    ElMessage.success('更新成功');
+                    ElMessage.success('更新成功（草稿）');
+
+                    // 操作成功后，标记为持久锁定
+                    const templateId = templateDialog.form.templateId;
+                    permanentlyLockedTemplates.add(templateId);
+                    console.log(`模板[${templateId}]进入草稿锁定状态，后续不再释放锁`);
                 } else {
-                    // 创建模板
+                    // 递归清洗节点，匹配后端DTO字段；并强制仅保留 CATEGORY/GROUP
+                    const cleanseNodes = (nodes) => {
+                        if (!Array.isArray(nodes)) return [];
+                        return nodes
+                            .filter(n => n.nodeType === 'CATEGORY' || n.nodeType === 'GROUP')
+                            .map(n => ({
+                                nodeName: n.nodeName,
+                                nodeNameEn: n.nodeNameEn || null,
+                                nodeType: n.nodeType,
+                                sortOrder: n.sortOrder,
+                                categoryId: n.nodeType === 'CATEGORY' ? (n.categoryId || null) : null,
+                                groupId: n.nodeType === 'GROUP' ? (n.groupId || null) : null,
+                                children: cleanseNodes(n.children || [])
+                            }));
+                    };
+                    const cleanedNodes = cleanseNodes(templateDialog.form.nodes || []);
+
                     await request('/api/v1/structure/template/create', {
                         method: 'POST',
                         body: JSON.stringify({
@@ -1833,13 +3110,15 @@ const app = createApp({
                             templateDesc: templateDialog.form.templateDesc,
                             version: templateDialog.form.version,
                             creator: templateDialog.form.creator,
-                            nodes: templateDialog.form.nodes
+                            nodes: cleanedNodes
                         })
                     });
-                    ElMessage.success('创建成功');
+                    ElMessage.success('创建成功（草稿）');
                 }
 
                 templateDialog.visible = false;
+                templateDialog.lockBizKey = null;
+                templateDialog.sessionId = null;
                 await queryTemplates();
             } catch (error) {
                 console.error('提交模板失败:', error);
@@ -1851,30 +3130,46 @@ const app = createApp({
 
         // 添加模板节点
         const addTemplateNode = () => {
-            templateNodeDialog.visible = true;
             templateNodeDialog.isEdit = false;
             templateNodeDialog.parentNode = null;
-            Object.assign(templateNodeDialog.form, {
+            // 重置为大类根节点表单
+            templateNodeDialog.form = {
                 tempId: null,
                 nodeName: '',
+                nodeNameEn: '',
                 nodeType: 'CATEGORY',
-                sortOrder: templateDialog.form.nodes.length + 1,
-                nodeDesc: ''
-            });
+                sortOrder: (templateDialog.form.nodes?.length || 0) + 1,
+                nodeDesc: '',
+                categoryId: null,
+                groupId: null
+            };
+            // 清空上次残留的分组列表
+            sysGroups.value = [];
+            // 先加载大类，再显示弹窗
+            loadSysCategories();
+            templateNodeDialog.visible = true;
         };
 
         // 添加子节点
         const addChildTemplateNode = (parentNode) => {
-            templateNodeDialog.visible = true;
             templateNodeDialog.isEdit = false;
             templateNodeDialog.parentNode = parentNode;
-            Object.assign(templateNodeDialog.form, {
+            // 重置为分组表单
+            templateNodeDialog.form = {
                 tempId: null,
                 nodeName: '',
+                nodeNameEn: '',
                 nodeType: 'GROUP',
                 sortOrder: (parentNode.children?.length || 0) + 1,
-                nodeDesc: ''
-            });
+                nodeDesc: '',
+                categoryId: parentNode.categoryId || parentNode.id || null,
+                groupId: null
+            };
+            // 自动锁定所属大类，加载对应分组
+            if (templateNodeDialog.form.categoryId) sysGroups.value = [];
+            if (templateNodeDialog.form.categoryId) loadSysGroupsByCategory(templateNodeDialog.form.categoryId);
+            loadSysCategories();
+            templateNodeDialog.visible = true;
         };
 
         // 编辑模板节点
@@ -1882,17 +3177,23 @@ const app = createApp({
             templateNodeDialog.visible = true;
             templateNodeDialog.isEdit = true;
             templateNodeDialog.parentNode = null;
-            Object.assign(templateNodeDialog.form, {
+            // 重置为编辑表单，类型保持当前
+            templateNodeDialog.form = {
                 tempId: node.tempId,
                 nodeName: node.nodeName,
+                nodeNameEn: node.nodeNameEn || '',
                 nodeType: node.nodeType,
                 sortOrder: node.sortOrder,
-                nodeDesc: node.nodeDesc
-            });
+                nodeDesc: node.nodeDesc || '',
+                categoryId: node.categoryId || null,
+                groupId: node.groupId || null
+            };
+            loadSysCategories();
+            if (node.categoryId) { sysGroups.value = []; loadSysGroupsByCategory(node.categoryId); }
         };
 
         // 删除模板节点
-        const deleteTemplateNode = (node) => {
+        const deleteTemplateNodeFromForm = (node) => {
             ElMessageBox.confirm(
                 `确定要删除节点"${node.nodeName}"吗？删除后其所有子节点也将被删除。`,
                 '删除确认',
@@ -1927,17 +3228,30 @@ const app = createApp({
         const submitTemplateNode = () => {
             templateNodeDialog.loading = true;
             try {
+                // 根据选择自动填充中英文名称
+                if (templateNodeDialog.form.nodeType === 'CATEGORY') {
+                    const cat = (sysCategories.value || []).find(c => c.id === templateNodeDialog.form.categoryId);
+                    templateNodeDialog.form.nodeName = cat?.categoryName || '';
+                    templateNodeDialog.form.nodeNameEn = cat?.categoryNameEn || '';
+                } else if (templateNodeDialog.form.nodeType === 'GROUP') {
+                    const grp = (sysGroups.value || []).find(g => g.id === templateNodeDialog.form.groupId);
+                    templateNodeDialog.form.nodeName = grp?.groupName || '';
+                    templateNodeDialog.form.nodeNameEn = grp?.groupNameEn || '';
+                }
+
                 const nodeData = {
                     tempId: templateNodeDialog.form.tempId || Date.now() + Math.random(),
                     nodeName: templateNodeDialog.form.nodeName,
+                    nodeNameEn: templateNodeDialog.form.nodeNameEn || null,
                     nodeType: templateNodeDialog.form.nodeType,
                     sortOrder: templateNodeDialog.form.sortOrder,
-                    nodeDesc: templateNodeDialog.form.nodeDesc,
+                    nodeDesc: templateNodeDialog.form.nodeDesc || null,
+                    categoryId: templateNodeDialog.form.nodeType === 'CATEGORY' ? (templateNodeDialog.form.categoryId || null) : null,
+                    groupId: templateNodeDialog.form.nodeType === 'GROUP' ? (templateNodeDialog.form.groupId || null) : null,
                     children: []
                 };
 
                 if (templateNodeDialog.isEdit) {
-                    // 编辑节点
                     const updateNodeInTree = (nodes, targetId, newData) => {
                         for (let node of nodes) {
                             if (node.tempId === targetId) {
@@ -1953,15 +3267,12 @@ const app = createApp({
 
                     updateNodeInTree(templateDialog.form.nodes, templateNodeDialog.form.tempId, nodeData);
                 } else {
-                    // 添加节点
                     if (templateNodeDialog.parentNode) {
-                        // 添加子节点
                         if (!templateNodeDialog.parentNode.children) {
                             templateNodeDialog.parentNode.children = [];
                         }
                         templateNodeDialog.parentNode.children.push(nodeData);
                     } else {
-                        // 添加根节点
                         templateDialog.form.nodes.push(nodeData);
                     }
                 }
@@ -1978,16 +3289,30 @@ const app = createApp({
 
 
 
-        // 允许拖拽放置
+        // 允许拖拽放置（限制：仅允许CATEGORY作为父级，GROUP不能作为父级）
         const allowTemplateDrop = (draggingNode, dropNode, type) => {
-            // 可以添加拖拽规则
+            const drag = draggingNode?.data;
+            const drop = dropNode?.data;
+            // GROUP 只能放到 CATEGORY 内部
+            if (drag?.nodeType === 'GROUP') {
+                return type === 'inner' && drop?.nodeType === 'CATEGORY';
+            }
+            // CATEGORY 允许任意位置（根/前后/内部），但我们最终保存时也会按规则清洗
             return true;
         };
 
         // 处理节点拖拽
         const handleTemplateNodeDrop = (draggingNode, dropNode, dropType, ev) => {
             console.log('节点拖拽:', draggingNode, dropNode, dropType);
-            // 可以在这里处理拖拽后的逻辑
+            // 限制：不能把分组拖到分组/用法下；分组必须在大类下
+            try {
+                const drag = draggingNode.data;
+                const drop = dropNode.data;
+                if (drag.nodeType === 'GROUP' && drop.nodeType !== 'CATEGORY' && dropNode.parent) {
+                    ElMessage.warning('分组只能位于大类下');
+                    throw new Error('invalid_drop');
+                }
+            } catch {}
         };
 
         // ==================== 右键菜单功能 ====================
@@ -2014,6 +3339,7 @@ const app = createApp({
                 return;
             }
 
+            // 大类节点：显示菜单；分组节点：仅允许编辑/删除，不显示"添加分组"
             contextMenu.visible = true;
             contextMenu.x = event.clientX;
             contextMenu.y = event.clientY;
@@ -2046,99 +3372,109 @@ const app = createApp({
 
         // 处理实例节点点击事件
         const handleInstanceNodeClick = async (data, node) => {
-            // 如果是用法节点，跳转到用法管理页面
+            // 如果是用法节点，直接在窗口内显示详情弹窗
             if (data.nodeType === 'USAGE') {
-                try {
-                    // 关闭实例详情对话框
-                    instanceDetailDialog.visible = false;
-
-                    // 切换到用法管理页面
-                    activeTab.value = 'usage';
-
-                    // 等待页面切换完成
-                    await nextTick();
-
-                    // 根据节点信息查找对应的用法
-                    await queryUsages();
-
-                    // 查找匹配的用法（通过节点名称或其他标识）
-                    const matchedUsage = usages.value.find(usage =>
-                        usage.usageName === data.nodeName ||
-                        usage.usageId === data.usageId ||
-                        usage.id === data.relatedUsageId
-                    );
-
-                    if (matchedUsage) {
-                        // 显示用法详情
-                        await viewUsageDetail(matchedUsage);
-                        ElMessage.success(`已跳转到用法: ${matchedUsage.usageName}`);
-                    } else {
-                        // 如果没有找到匹配的用法，显示提示并高亮相关用法
-                        ElMessage.info(`正在查找用法: ${data.nodeName}`);
-
-                        // 可以在这里添加搜索逻辑
-                        usageQuery.usageName = data.nodeName;
-                        await queryUsages();
-
-                        if (usages.value.length > 0) {
-                            ElMessage.success(`找到 ${usages.value.length} 个相关用法`);
-                        } else {
-                            ElMessage.warning(`未找到名称为 "${data.nodeName}" 的用法`);
-                        }
-                    }
-                } catch (error) {
-                    console.error('跳转到用法页面失败:', error);
-                    ElMessage.error('跳转失败: ' + (error.message || '未知错误'));
+                // 仅在点击用法时打开详情弹窗；实际数据在切换到相应Tab时再查询
+                    const usageId = data.usageId || data.relatedUsageId || data.id;
+                if (!usageId) {
+                    ElMessage.warning('该用法节点未包含有效的用法ID');
+                    return;
                 }
-            } else {
-                // 非用法节点，显示节点信息
-                ElMessage.info(`节点信息: ${data.nodeName} [${data.nodeType}]`);
+                        const usageRow = {
+                            id: usageId,
+                    usageName: data.nodeName,
+                    status: 'ENABLED',
+                    createdTime: null,
+                    updatedTime: null,
+                    explodedViewImg: null
+                };
+                        await viewUsageDetail(usageRow);
             }
+            
+            // 记录所选类别/分组，便于快捷新增
+            if (data.nodeType === 'GROUP') {
+                selectedGroupNode.value = data;
+                selectedCategoryNode.value = null; // 选中分组时禁用“新增分组”按钮
+            } else if (data.nodeType === 'CATEGORY') {
+                selectedCategoryNode.value = data;
+                selectedGroupNode.value = null;
+                // 选中大类时预加载该大类下的系统分组，供“新增分组”弹窗使用
+                try {
+                    const cid = data.categoryId || data.id;
+                    if (cid) {
+                        await loadSysGroupsByCategory(cid);
+                    }
+                } catch (e) { console.warn('预加载分组失败', e); }
+            } else {
+                selectedCategoryNode.value = null;
+                selectedGroupNode.value = null;
+            }
+        };
+
+        // 供树组件直接使用的 click 处理（与现有 handle 保持一致）
+        const onInstanceTreeNodeClick = (data, node) => {
+            handleInstanceNodeClick(data, node);
+        };
+
+        // 在当前选中的系统大类下新增分组
+        const showAddGroupUnderSelectedCategory = async () => {
+            if (!selectedCategoryNode.value) {
+                ElMessage.info('请先选择一个系统大类节点');
+                return;
+            }
+            const parentData = selectedCategoryNode.value;
+            // 计算在该大类下的新分组排序
+            const siblings = Array.isArray(parentData.children) ? parentData.children.filter(n => n.nodeType === 'GROUP') : [];
+            const maxSortOrder = siblings.length > 0 ? Math.max(...siblings.map(child => child.sortOrder || 0)) : 0;
+            const newSortOrder = maxSortOrder + 1;
+            // 明确设置对话框的大类ID，填充“所属大类”展示
+            const cid = parentData.categoryId || parentData.id;
+            nodeDialog.form.categoryId = cid || null;
+            // 打开前预加载该大类下的系统分组供下拉选择
+            if (cid) {
+                try { await loadSysGroupsByCategory(cid); } catch {}
+            }
+            await showAddNodeDialog(parentData, 'GROUP', newSortOrder);
+        };
+
+        // 从选中的分组节点打开"新建用法"并自动填充必要信息
+        const showCreateUsageFromGroup = () => {
+            if (!selectedGroupNode.value) return;
+            usageDialog.isEdit = false;
+            usageDialog.fromGroup = true;
+            usageDialog.visible = true;
+            usageDialog.form = {
+                usageName: '',
+                // 自动填充：实例ID取树所属实例
+                instanceId: instanceDetailDialog.data?.id || instanceDetailDialog.data?.instanceId || null,
+                // 从分组节点带入
+                parentGroupNodeId: selectedGroupNode.value.id || null,
+                groupId: selectedGroupNode.value.groupId || null,
+                sortOrder: 1,
+                explodedViewFile: null,
+                creator: currentUser.value,
+                combinations: []
+            };
         };
 
         // 添加子节点
         const addChildNode = async () => {
-
-
-            // 先保存数据，再隐藏菜单
+            // 仅允许在系统大类节点下新增节点（分组）
             const parentData = contextMenu.currentData;
-            hideContextMenu(false); // 隐藏菜单但不清空数据
-
+            hideContextMenu(false);
             try {
-
-                // 检查parentData是否存在
                 if (!parentData) {
-    
                     ElMessage.error('无法获取父节点信息，请重新右键点击节点');
                     return;
                 }
-
-
-
-                // 检查是否为用法节点，用法节点不能添加子节点
-                if (parentData.nodeType === 'USAGE') {
-                    ElMessage.warning('用法节点不能添加子节点');
+                if (parentData.nodeType !== 'CATEGORY') {
+                    ElMessage.info('只有系统大类支持新增节点');
                     return;
                 }
-
-                // 确定子节点类型
-                let childNodeType = 'USAGE';
-                if (!parentData.nodeType || parentData.nodeType === 'CATEGORY') {
-                    childNodeType = 'GROUP';
-                } else if (parentData.nodeType === 'GROUP') {
-                    childNodeType = 'USAGE';
-                }
-
-                // 计算排序序号（当前最大排序号+1）
                 const siblings = parentData.children || [];
                 const maxSortOrder = siblings.length > 0 ? Math.max(...siblings.map(child => child.sortOrder || 0)) : 0;
                 const newSortOrder = maxSortOrder + 1;
-
-                console.log('子节点类型:', childNodeType, '排序序号:', newSortOrder);
-
-                // 显示添加节点对话框
-                await showAddNodeDialog(parentData, childNodeType, newSortOrder);
-
+                await showAddNodeDialog(parentData, 'GROUP', newSortOrder);
             } catch (error) {
                 if (error !== 'cancel') {
                     console.error('添加子节点失败:', error);
@@ -2349,6 +3685,60 @@ const app = createApp({
             }
         };
 
+        // 处理模板节点点击事件
+        const handleTemplateNodeClick = (nodeData) => {
+            selectedTemplateNode.value = nodeData;
+            console.log('选中模板节点:', nodeData);
+        };
+
+        // 在选中的大类节点下添加分组节点
+        const addTemplateGroupNode = async () => {
+            try {
+                if (!selectedTemplateNode.value || selectedTemplateNode.value.nodeType !== 'CATEGORY') {
+                    ElMessage.warning('请先选择一个大类节点');
+                    return;
+                }
+
+                // 检查是否有 originId
+                if (!selectedTemplateNode.value.originId) {
+                    ElMessage.error('选中的大类节点缺少 originId');
+                    return;
+                }
+
+                // 查找选中节点的子节点
+                const findChildren = (nodes, parentId) => {
+                    let children = [];
+                    for (const node of nodes) {
+                        if (node.parentId === parentId) {
+                            children.push(node);
+                        }
+                        if (node.children && node.children.length > 0) {
+                            children = children.concat(findChildren(node.children, parentId));
+                        }
+                    }
+                    return children;
+                };
+
+                const currentChildren = findChildren(
+                    templateDetailDialog.data.nodeTree || [], 
+                    selectedTemplateNode.value.id
+                );
+                const maxSortOrder = currentChildren.length > 0 ? 
+                    Math.max(...currentChildren.map(node => node.sortOrder || 0)) : 0;
+                const newSortOrder = maxSortOrder + 1;
+
+                // 设置上下文
+                contextMenu.type = 'template';
+
+                // 显示添加节点对话框，传递完整的父节点信息
+                await showAddNodeDialog(selectedTemplateNode.value, 'GROUP', newSortOrder);
+
+            } catch (error) {
+                console.error('添加分组节点失败:', error);
+                ElMessage.error('添加分组节点失败: ' + (error.message || '未知错误'));
+            }
+        };
+
         // 添加实例根节点
         const addInstanceRootNode = async () => {
             try {
@@ -2482,19 +3872,75 @@ const app = createApp({
 
         // 显示添加节点对话框
         const showAddNodeDialog = async (parentData, nodeType, sortOrder) => {
+            // 仅允许添加 CATEGORY 作为根节点，或在大类下添加 GROUP
+            if (!parentData) {
+                nodeType = 'CATEGORY';
+            } else if (parentData.nodeType === 'CATEGORY') {
+                nodeType = 'GROUP';
+            } else {
+                ElMessage.warning('只能在大类下添加分组');
+                return;
+            }
+
             nodeDialog.visible = true;
             nodeDialog.isEdit = false;
             nodeDialog.type = contextMenu.type;
             nodeDialog.parentData = parentData;
 
-            // 重置表单
+            // 对于模板管理，保存大类名称用于显示
+            if (nodeType === 'GROUP' && parentData && contextMenu.type === 'template') {
+                nodeDialog.categoryName = parentData.nodeName;
+                nodeDialog.categoryNameEn = parentData.nodeNameEn;
+            } else {
+                nodeDialog.categoryName = null;
+                nodeDialog.categoryNameEn = null;
+            }
+
             Object.assign(nodeDialog.form, {
                 nodeName: '',
                 nodeNameEn: '',
                 nodeType: nodeType,
                 id: null,
-                sortOrder: sortOrder
+                sortOrder: sortOrder,
+                categoryId: parentData && parentData.nodeType === 'CATEGORY' ? parentData.originId || parentData.categoryId || parentData.id : null
             });
+
+            // 加载下拉数据
+            try {
+                if (nodeType === 'CATEGORY') {
+                    // 添加大类根节点时，加载所有大类
+                    await loadSysCategories();
+                } else if (nodeType === 'GROUP' && parentData) {
+                    // 添加分组节点时，只根据父节点的 originId 加载该大类下的分组
+                    const categoryOriginId = parentData.originId;
+                    if (!categoryOriginId) {
+                        ElMessage.error('父节点缺少 originId，无法加载分组列表');
+                        return;
+                    }
+                    console.log(`根据大类 originId=${categoryOriginId} 加载分组列表`);
+                    await loadSysGroupsByCategory(categoryOriginId);
+                }
+            } catch (error) {
+                console.error('加载下拉数据失败:', error);
+                ElMessage.error('加载数据失败: ' + (error.message || '未知错误'));
+            }
+        };
+
+        // 根据选择的大类/分组自动填充（实例节点对话框）
+        const onSelectCategoryForInstanceNode = (categoryId) => {
+            try {
+                const cat = (sysCategories.value || []).find(c => c.id === categoryId);
+                nodeDialog.form.nodeName = cat?.categoryName || '';
+                nodeDialog.form.nodeNameEn = cat?.categoryNameEn || null;
+            } catch {}
+        };
+
+        const onSelectGroupForInstanceNode = (groupId) => {
+            try {
+                const grp = (sysGroups.value || []).find(g => g.id === groupId);
+                nodeDialog.form.nodeName = grp?.groupName || '';
+                nodeDialog.form.nodeNameEn = grp?.groupNameEn || null;
+            } catch {}
         };
 
         // 提交节点
@@ -2510,23 +3956,33 @@ const app = createApp({
                     nodeName: formData.nodeName,
                     nodeNameEn: formData.nodeNameEn || null,
                     nodeType: formData.nodeType,
-                    sortOrder: formData.sortOrder,
-                    creator: '管理员'
+                    sortOrder: formData.sortOrder
                 };
 
-                // 根据节点类型设置对应的ID字段
-                if (formData.nodeType === 'CATEGORY') {
-                    requestData.categoryId = formData.id;
-                    requestData.groupId = null;
-                    if (!isTemplate) requestData.usageId = null;
-                } else if (formData.nodeType === 'GROUP') {
-                    requestData.categoryId = null;
-                    requestData.groupId = formData.id;
-                    if (!isTemplate) requestData.usageId = null;
-                } else if (formData.nodeType === 'USAGE') {
-                    requestData.categoryId = null;
-                    requestData.groupId = null;
-                    if (!isTemplate) requestData.usageId = formData.id;
+                // 模板和实例使用不同的参数结构
+                if (isTemplate) {
+                    // 模板：使用 originId（指向系统大类或系统分组）
+                    if (formData.nodeType === 'CATEGORY') {
+                        requestData.originId = formData.id; // 系统大类ID
+                    } else if (formData.nodeType === 'GROUP') {
+                        requestData.originId = formData.id; // 系统分组ID
+                    }
+                } else {
+                    // 实例：使用 categoryId、groupId、usageId
+                    requestData.creator = '管理员';
+                    if (formData.nodeType === 'CATEGORY') {
+                        requestData.categoryId = formData.id;
+                        requestData.groupId = null;
+                        requestData.usageId = null;
+                    } else if (formData.nodeType === 'GROUP') {
+                        requestData.categoryId = null;
+                        requestData.groupId = formData.id;
+                        requestData.usageId = null;
+                    } else if (formData.nodeType === 'USAGE') {
+                        requestData.categoryId = null;
+                        requestData.groupId = null;
+                        requestData.usageId = formData.id;
+                    }
                 }
 
                 // 设置父节点ID和模板/实例ID
@@ -2718,6 +4174,22 @@ const app = createApp({
         const onTemplateChange = (templateId) => {
             console.log('选择模板:', templateId);
             // 可以在这里根据模板自动填充一些信息
+        };
+
+        // 选择系统大类/分组时自动填充节点中英文名
+        const onSelectCategoryForNode = (cid) => {
+            const cat = (sysCategories.value || []).find(c => c.id === (cid ?? templateNodeDialog.form.categoryId));
+            if (cat) {
+                templateNodeDialog.form.nodeName = cat.categoryName || '';
+                templateNodeDialog.form.nodeNameEn = cat.categoryNameEn || '';
+            }
+        };
+        const onSelectGroupForNode = (gid) => {
+            const grp = (sysGroups.value || []).find(g => g.id === (gid ?? templateNodeDialog.form.groupId));
+            if (grp) {
+                templateNodeDialog.form.nodeName = grp.groupName || '';
+                templateNodeDialog.form.nodeNameEn = grp.groupNameEn || '';
+            }
         };
 
         // 复制实例（创建新版本）
@@ -3089,7 +4561,13 @@ const app = createApp({
         };
 
         // 组件挂载时加载数据
-        onMounted(() => {
+        onMounted(async () => {
+            // 若未登录（无用户名），跳转到登录页
+            const name = (currentUser.value || '').trim();
+            if (!name) {
+                window.location.href = 'login.html';
+                return;
+            }
             loadDashboardData();
 
             // 添加全局点击事件，用于隐藏右键菜单
@@ -3136,13 +4614,17 @@ const app = createApp({
             visible: false,
             isEdit: false,
             loading: false,
+            lockBizKey: null,
+            sessionId: null,
             form: {
                 id: null,
                 partCode: '',
                 partName: '',
                 creator: currentUser,
-                remark: ''
+                remark: '',
+                status: 'ENABLED'
             },
+            originalStatus: null, // 记录原始状态，用于比较是否变更
             rules: {
                 partCode: [
                     { required: true, message: '请输入备件编码', trigger: 'blur' }
@@ -3254,12 +4736,16 @@ const partDetailDialog = reactive({
         // 显示创建备件对话框
         const showCreatePartDialog = () => {
             partDialog.isEdit = false;
+            partDialog.lockBizKey = null;
+            partDialog.sessionId = null;
+            partDialog.originalStatus = null;
             Object.assign(partDialog.form, {
                 id: null,
                 partCode: '',
                 partName: '',
                 creator: currentUser,
-                remark: ''
+                remark: '',
+                status: 'ENABLED'
             });
             partDialog.visible = true;
             
@@ -3270,19 +4756,57 @@ const partDetailDialog = reactive({
         };
 
         // 编辑备件
-        const editPart = (part) => {
-            partDialog.isEdit = true;
-            Object.assign(partDialog.form, {
-                id: part.id,
-                partCode: part.partCode,
-                partName: part.partName,
-                remark: part.remark
-            });
-            partDialog.visible = true;
-            
-            // 重置表单验证状态
-            if (partFormRef.value) {
-                partFormRef.value.clearValidate();
+        const editPart = async (part) => {
+            try {
+                // 如果已持有锁（已编辑过），直接打开对话框
+                if (permanentlyLockedParts.has(part.id)) {
+                    partDialog.isEdit = true;
+                    partDialog.lockBizKey = null;
+                    partDialog.sessionId = null;
+                    Object.assign(partDialog.form, {
+                        id: part.id,
+                        partCode: part.partCode,
+                        partName: part.partName,
+                        remark: part.remark,
+                        status: part.status
+                    });
+                    partDialog.originalStatus = part.status; // 记录原始状态
+                    partDialog.visible = true;
+                    
+                    // 重置表单验证状态
+                    if (partFormRef.value) {
+                        partFormRef.value.clearValidate();
+                    }
+                    return;
+                }
+                
+                // 否则需要获取编辑锁
+                const res = await acquireEditLock(part.id, 30, 'PART');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该备件正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+
+                partDialog.visible = true;
+                partDialog.isEdit = true;
+                partDialog.lockBizKey = part.id;
+                partDialog.sessionId = res.sessionId;
+                Object.assign(partDialog.form, {
+                    id: part.id,
+                    partCode: part.partCode,
+                    partName: part.partName,
+                    remark: part.remark,
+                    status: part.status
+                });
+                partDialog.originalStatus = part.status; // 记录原始状态
+                
+                // 重置表单验证状态
+                if (partFormRef.value) {
+                    partFormRef.value.clearValidate();
+                }
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
             }
         };
 
@@ -3307,15 +4831,24 @@ const partDetailDialog = reactive({
                 if (partDialog.isEdit) {
                     // 更新备件
                     console.log('更新备件:', partDialog.form);
-                    await request('/api/v1/part/update_part', {
+                    await request('/api/v1/part/update', {
                         method: 'POST',
                         body: JSON.stringify({
                             id: partDialog.form.id,
                             partName: partDialog.form.partName,
+                            status: partDialog.form.status,
                             remark: partDialog.form.remark
                         })
                     });
                     ElMessage.success('备件更新成功');
+                    
+                    // 编辑模式：记录到持久锁定集合，后续不再释放锁
+                    const bizKey = partDialog.form.id;
+                    permanentlyLockedParts.add(bizKey);
+                    console.log(`备件[${bizKey}]进入草稿锁定状态，后续不再释放锁`);
+                    partKeepLockOnClose.value = true;
+                    partDialog.lockBizKey = null;
+                    partDialog.sessionId = null;
                 } else {
                     // 创建备件
                     console.log('创建备件:', partDialog.form);
@@ -3427,6 +4960,17 @@ const viewPartDetail = async (part) => {
                 const action = part.status === 'ENABLED' ? '禁用' : '启用';
                 const apiPath = part.status === 'ENABLED' ? '/api/v1/part/disable_part' : '/api/v1/part/enable_part';
                 
+                // 如果已经持有锁，可以直接操作；否则需要获取锁
+                let needReleaseLock = false;
+                if (!permanentlyLockedParts.has(part.id)) {
+                    const res = await acquireEditLock(part.id, 30, 'PART');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该备件正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
+                }
+                
                 await ElMessageBox.confirm(
                     `确定要${action}备件"${part.partName}"吗？`,
                     `${action}确认`,
@@ -3444,11 +4988,20 @@ const viewPartDetail = async (part) => {
                 });
                 
                 ElMessage.success(`${action}成功`);
+                
+                // 操作成功后，将此备件记录到持久锁定集合
+                permanentlyLockedParts.add(part.id);
+                console.log(`备件[${part.id}]进入草稿锁定状态，后续不再释放锁`);
+                
                 await refreshParts();
             } catch (error) {
                 if (error !== 'cancel') {
                     console.error('切换备件状态失败:', error);
                     ElMessage.error('操作失败: ' + (error.message || '未知错误'));
+                    // 操作失败：如果是临时获取的锁则释放，已持有的锁保持
+                    if (error !== 'cancel' && needReleaseLock) {
+                        await releaseEditLock(part.id, 'PART');
+                    }
                 }
             }
         };
@@ -3456,6 +5009,17 @@ const viewPartDetail = async (part) => {
         // 删除备件
         const deletePart = async (part) => {
             try {
+                // 如果已经持有锁，可以直接删除；否则需要获取锁
+                let needReleaseLock = false;
+                if (!permanentlyLockedParts.has(part.id)) {
+                    const res = await acquireEditLock(part.id, 30, 'PART');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该备件正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                    needReleaseLock = true; // 标记需要释放锁
+                }
+                
                 await ElMessageBox.confirm(
                     `确定要删除备件"${part.partName}"吗？此操作不可恢复！`,
                     '删除确认',
@@ -3473,11 +5037,20 @@ const viewPartDetail = async (part) => {
                 });
                 
                 ElMessage.success('删除成功');
+                
+                // 删除成功后，从已编辑集合中移除并释放锁
+                permanentlyLockedParts.delete(part.id);
+                await releaseEditLock(part.id, 'PART');
+                
                 await refreshParts();
             } catch (error) {
                 if (error !== 'cancel') {
                     console.error('删除备件失败:', error);
                     ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                    // 删除失败：如果是临时获取的锁则释放，已持有的锁保持
+                    if (needReleaseLock) {
+                        await releaseEditLock(part.id, 'PART');
+                    }
                 }
             }
         };
@@ -3564,7 +5137,9 @@ const viewPartDetail = async (part) => {
                 const response = await fetch(`${API_BASE}/api/v1/part/download_template`, {
                     method: 'GET',
                     headers: {
-                        'Accept': 'application/octet-stream'
+                        'Accept': 'application/octet-stream',
+                        'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                        ...(currentSessionId.value ? { 'x-session-id': String(currentSessionId.value) } : {})
                     }
                 });
                 
@@ -3681,7 +5256,8 @@ const viewPartDetail = async (part) => {
         const workHourSearch = reactive({
             keyword: '',
             type: '',
-            status: ''
+            status: '',
+            usageId: '' // 新增：可按用法ID筛选
         });
 
         // 工时列表数据
@@ -3699,7 +5275,6 @@ const viewPartDetail = async (part) => {
             form: {
                 code: '',
                 description: '',
-                standardHours: 1,
                 type: 'MAIN',
                 creator: ''
             },
@@ -3709,9 +5284,6 @@ const viewPartDetail = async (part) => {
                 ],
                 description: [
                     { required: true, message: '请输入工时描述', trigger: 'blur' }
-                ],
-                standardHours: [
-                    { required: true, message: '请输入标准工时', trigger: 'blur' }
                 ],
                 type: [
                     { required: true, message: '请选择工时类型', trigger: 'change' }
@@ -3805,19 +5377,114 @@ const viewPartDetail = async (part) => {
             }
         });
 
+        // 工时模板相关数据
+        const workHourFormats = ref([]);
+        const workHourFormatLoading = ref(false);
+        const workHourFormatSearch = reactive({
+            codeKeyword: '',
+            description: '',
+            type: '',
+            status: ''
+        });
+        const workHourFormatPagination = reactive({
+            pageNo: 1,
+            pageSize: 10,
+            total: 0
+        });
+
+        // 记录已进入草稿锁定状态的工时模板ID（持久锁定，提交审核前不释放）
+        const permanentlyLockedWorkHourFormats = new Set();
+
+        // 工时模板对话框
+        const workHourFormatDialog = reactive({
+            visible: false,
+            isEdit: false,
+            loading: false,
+            lockBizKey: null,
+            sessionId: null,
+            form: {
+                code: '',
+                description: '',
+                type: '',
+                status: 'ENABLED',
+                creator: ''
+            },
+            rules: {
+                code: [
+                    { required: true, message: '请输入工时代码', trigger: 'blur' }
+                ],
+                type: [
+                    { required: true, message: '请选择工时类型', trigger: 'change' }
+                ],
+                creator: [
+                    { required: true, message: '请输入创建人', trigger: 'blur' }
+                ]
+            }
+        });
+
+        // 工时模板批量上传结果对话框
+        const workHourFormatBatchResultDialog = reactive({
+            visible: false,
+            results: [],
+            successCount: 0,
+            failCount: 0
+        });
+
+        // 工时模板草稿对话框
+        const workHourFormatDraftDialog = reactive({
+            visible: false,
+            loading: false,
+            created: [],
+            updated: [],
+            deleted: [],
+            // 分页信息
+            pagination: {
+                pageNo: 1,
+                pageSize: 10,
+                total: 0,
+                totalPages: 0
+            }
+        });
+
+        // 工时模板对比对话框
+        const workHourFormatCompareDialog = reactive({
+            visible: false,
+            loading: false,
+            original: null,
+            draft: null
+        });
+
         // 刷新工时列表
+        const workHourPager = reactive({ pageNo: 1, pageSize: 10, total: 0, totalPages: 0 });
         const refreshWorkHours = async () => {
             try {
                 workHourLoading.value = true;
                 // 重置展开状态
                 expandedWorkHours.value = [];
-                const response = await request('/api/v1/workhour/query_main');
-                workHours.value = response || [];
-                console.log('获取工时列表成功，数量:', workHours.value.length);
+                const payload = {
+                    pageNo: workHourPager.pageNo,
+                    pageSize: workHourPager.pageSize,
+                    codeKeyword: (workHourSearch.keyword || '').trim() || undefined,
+                    status: (workHourSearch.status || '').trim() || undefined,
+                    usageId: (() => { const v = String(workHourSearch.usageId || '').trim(); return v ? Number(v) : undefined; })()
+                };
+                const resp = await request('/api/v1/workhour/query_main', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+                const data = resp || {};
+                workHours.value = Array.isArray(data.workHours) ? data.workHours : [];
+                workHourPager.total = Number(data.total || 0);
+                workHourPager.totalPages = Number(data.totalPages || 0);
+                workHourPager.pageNo = Number(data.pageNo || workHourPager.pageNo);
+                workHourPager.pageSize = Number(data.pageSize || workHourPager.pageSize);
+                console.log('获取工时列表成功，数量:', workHours.value.length, '总数:', workHourPager.total);
             } catch (error) {
                 console.error('获取工时列表失败:', error);
                 ElMessage.error('获取工时列表失败: ' + (error.message || '未知错误'));
                 workHours.value = [];
+                workHourPager.total = 0;
+                workHourPager.totalPages = 0;
             } finally {
                 workHourLoading.value = false;
             }
@@ -3825,9 +5492,9 @@ const viewPartDetail = async (part) => {
 
         // 搜索工时
         const searchWorkHours = () => {
+            workHourPager.pageNo = 1; // 搜索重置到第一页
             console.log('搜索工时:', workHourSearch);
             refreshWorkHours();
-            // TODO: 实现工时搜索功能
         };
 
         // 清空工时搜索条件
@@ -3835,6 +5502,29 @@ const viewPartDetail = async (part) => {
             workHourSearch.keyword = '';
             workHourSearch.type = '';
             workHourSearch.status = '';
+            workHourSearch.usageId = '';
+            workHourPager.pageNo = 1;
+            refreshWorkHours();
+        };
+
+        // 从用法入口跳转到工时并带入 usageId
+        const goToWorkHoursForUsage = (usageRow) => {
+            activeMenu.value = 'workhour';
+            workHourSearch.usageId = usageRow?.id ?? '';
+            workHourPager.pageNo = 1;
+            refreshWorkHours();
+        };
+
+        // 车型入口 - 进入备件/工时管理（可在此按需加载实例或上下文）
+        const enterPartFromModel = (modelRow) => {
+            activeMenu.value = 'part';
+            // 可在此预加载与车型相关的实例/用法上下文（如需）
+            refreshParts();
+        };
+        const enterWorkhourFromModel = (modelRow) => {
+            activeMenu.value = 'workhour';
+            workHourSearch.usageId = '';
+            workHourPager.pageNo = 1;
             refreshWorkHours();
         };
 
@@ -3878,21 +5568,35 @@ const viewPartDetail = async (part) => {
             }
         };
 
-        // 显示创建主工时对话框
-        const showCreateMainWorkHourDialog = () => {
+        // 分配会话（当本地没有sessionId时）
+        const ensureSessionId = async () => {
+            let sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })());
+            if (sid) return Number(sid);
+            const allocated = await request('/api/v1/lock/allocate_session', { method: 'POST' });
+            if (!allocated) throw new Error('分配会话失败');
+            currentSessionId.value = allocated;
+            try { localStorage.setItem('sessionId', String(allocated)); } catch {}
+            return Number(allocated);
+        };
+
+        // 显示创建主工时对话框（无会话则先分配）
+        const showCreateMainWorkHourDialog = async () => {
+            const storedSidRaw = (mainWorkHourDialog.sessionId ?? currentSessionId.value ?? (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })());
+            const parsedSid = Number(storedSidRaw);
+            const useSid = (Number.isFinite(parsedSid) && parsedSid > 0) ? parsedSid : await ensureSessionId();
+            mainWorkHourDialog.sessionId = useSid;
             mainWorkHourDialog.isEdit = false;
             mainWorkHourDialog.form = {
                 code: '',
                 description: '',
-                standardHours: 1,
                 type: 'MAIN',
                 creator: currentUser.value
             };
             mainWorkHourDialog.visible = true;
         };
 
-        // 显示创建子工时对话框
-        const showCreateSubWorkHourDialog = (parentWorkHour) => {
+        // 显示创建子工时对话框（进入前预占父记录）
+        const showCreateSubWorkHourDialog = async (parentWorkHour) => {
             subWorkHourDialog.isEdit = false;
             subWorkHourDialog.parentId = parentWorkHour.id;
             subWorkHourDialog.parentWorkHourName = `${parentWorkHour.code} - ${parentWorkHour.description}`;
@@ -3905,41 +5609,51 @@ const viewPartDetail = async (part) => {
                 stepOrder: 1,
                 creator: currentUser.value
             };
-            subWorkHourDialog.visible = true;
+            try {
+                const res = await acquireEditLock(parentWorkHour.id);
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`当前父工时正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                subWorkHourDialog.lockBizKey = parentWorkHour.id;
+                subWorkHourDialog.sessionId = null;
+                subWorkHourDialog.visible = true;
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
         };
 
-        // 提交主工时
+        // 提交主工时（不释放锁，锁随会话）
         const submitMainWorkHour = async () => {
             try {
                 mainWorkHourDialog.loading = true;
-                
                 if (mainWorkHourDialog.isEdit) {
-                    // 更新主工时
                     const requestData = {
                         workHourId: mainWorkHourDialog.form.id,
+                        code: mainWorkHourDialog.form.code,
                         description: mainWorkHourDialog.form.description,
-                        standardHours: mainWorkHourDialog.form.standardHours,
                         stepOrder: null
                     };
-                    
                     await request('/api/v1/workhour/update', {
                         method: 'POST',
-                        body: JSON.stringify(requestData)
+                        body: JSON.stringify(requestData),
+                        headers: undefined
                     });
-                    
-                    ElMessage.success('更新工时成功');
+                    ElMessage.success('已保存（草稿）');
                 } else {
-                    // 创建主工时
                     await request('/api/v1/workhour/create_main', {
                         method: 'POST',
-                        body: JSON.stringify(mainWorkHourDialog.form)
+                        body: JSON.stringify({
+                            ...mainWorkHourDialog.form
+                        })
                     });
-                    
-                    ElMessage.success('创建工时成功');
+                    ElMessage.success('已创建（草稿）');
                 }
-                
+                // 保存后关闭弹窗，但不释放锁（由 onClose 判断）
+                mainKeepLockOnClose.value = true;
                 mainWorkHourDialog.visible = false;
-                refreshWorkHours();
+                await refreshWorkHours();
             } catch (error) {
                 console.error('提交工时失败:', error);
                 ElMessage.error('提交失败: ' + (error.message || '未知错误'));
@@ -3948,38 +5662,38 @@ const viewPartDetail = async (part) => {
             }
         };
 
-        // 提交子工时
+        // 提交子工时（不释放锁，锁随会话）
         const submitSubWorkHour = async () => {
             try {
                 subWorkHourDialog.loading = true;
-                
                 if (subWorkHourDialog.isEdit) {
-                    // 更新子工时
                     const requestData = {
                         workHourId: subWorkHourDialog.form.id,
+                        code: subWorkHourDialog.form.code,
                         description: subWorkHourDialog.form.description,
                         standardHours: subWorkHourDialog.form.standardHours,
                         stepOrder: subWorkHourDialog.form.stepOrder
                     };
-                    
                     await request('/api/v1/workhour/update', {
                         method: 'POST',
-                        body: JSON.stringify(requestData)
+                        body: JSON.stringify(requestData),
+                        headers: undefined
                     });
-                    
-                    ElMessage.success('更新工时成功');
+                    ElMessage.success('已保存（草稿）');
                 } else {
-                    // 创建子工时
                     await request('/api/v1/workhour/create_sub', {
                         method: 'POST',
-                        body: JSON.stringify(subWorkHourDialog.form)
+                        body: JSON.stringify({
+                            ...subWorkHourDialog.form
+                        }),
+                        headers: undefined
                     });
-                    
-                    ElMessage.success('创建工时成功');
+                    ElMessage.success('已创建（草稿）');
                 }
-                
+                // 保存后关闭弹窗，但不释放锁（由 onClose 判断）
+                subKeepLockOnClose.value = true;
                 subWorkHourDialog.visible = false;
-                await loadSubWorkHours(subWorkHourDialog.parentId);
+                await loadSubWorkHours(subWorkHourDialog.parentId, true);
             } catch (error) {
                 console.error('提交工时失败:', error);
                 ElMessage.error('提交失败: ' + (error.message || '未知错误'));
@@ -3988,33 +5702,44 @@ const viewPartDetail = async (part) => {
             }
         };
 
-        // 编辑工时
-        const editWorkHour = (workHour) => {
-            if (workHour.isMainWorkHour) {
-                // 编辑主工时
-                mainWorkHourDialog.isEdit = true;
-                mainWorkHourDialog.form = {
-                    id: workHour.id,
-                    code: workHour.code,
-                    description: workHour.description,
-                    standardHours: workHour.standardHours,
-                    type: workHour.type
-                };
-                mainWorkHourDialog.visible = true;
-            } else {
-                // 编辑子工时
-                subWorkHourDialog.isEdit = true;
-                subWorkHourDialog.parentId = workHour.parentId;
-                subWorkHourDialog.form = {
-                    id: workHour.id,
-                    parentId: workHour.parentId,
-                    code: workHour.code,
-                    description: workHour.description,
-                    standardHours: workHour.standardHours,
-                    type: workHour.type,
-                    stepOrder: workHour.stepOrder
-                };
-                subWorkHourDialog.visible = true;
+        // 编辑工时（先预占，成功才打开弹窗）
+        const editWorkHour = async (workHour) => {
+            try {
+                const res = await acquireEditLock(workHour.id);
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                if (workHour.isMainWorkHour) {
+                    mainWorkHourDialog.isEdit = true;
+                    mainWorkHourDialog.form = {
+                        id: workHour.id,
+                        code: workHour.code,
+                        description: workHour.description,
+                        type: workHour.type
+                    };
+                    mainWorkHourDialog.lockBizKey = workHour.id;
+                    mainWorkHourDialog.sessionId = null;
+                    mainWorkHourDialog.visible = true;
+                } else {
+                    subWorkHourDialog.isEdit = true;
+                    subWorkHourDialog.parentId = workHour.parentId;
+                    subWorkHourDialog.form = {
+                        id: workHour.id,
+                        parentId: workHour.parentId,
+                        code: workHour.code,
+                        description: workHour.description,
+                        standardHours: workHour.standardHours,
+                        type: workHour.type,
+                        stepOrder: workHour.stepOrder
+                    };
+                    subWorkHourDialog.lockBizKey = workHour.id;
+                    subWorkHourDialog.sessionId = null;
+                    subWorkHourDialog.visible = true;
+                }
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
             }
         };
 
@@ -4022,13 +5747,14 @@ const viewPartDetail = async (part) => {
         const viewWorkHourDetail = async (workHour) => {
             try {
                 console.log('查看工时详情:', workHour.id);
-                const response = await request(`/api/v1/workhour/detail?workHourId=${workHour.id}`);
-                
+                // 改为使用请求体，默认合并草稿
+                const response = await request('/api/v1/workhour/detail', {
+                    method: 'POST',
+                    body: JSON.stringify({ workHourId: workHour.id, isDraft: true })
+                });
                 workHourDetailDialog.data = response;
                 workHourDetailDialog.children = [];
-                
                 if (workHour.isMainWorkHour) {
-                    // 加载子工时
                     try {
                         const subResponse = await request(`/api/v1/workhour/query_sub?parentId=${workHour.id}`);
                         workHourDetailDialog.children = subResponse || [];
@@ -4037,7 +5763,6 @@ const viewPartDetail = async (part) => {
                         workHourDetailDialog.children = [];
                     }
                 }
-                
                 workHourDetailDialog.visible = true;
             } catch (error) {
                 console.error('获取工时详情失败:', error);
@@ -4045,82 +5770,103 @@ const viewPartDetail = async (part) => {
             }
         };
 
-        // 切换工时状态
-        const toggleWorkHourStatus = async (workHour) => {
+        // 统一的详情查询（支持是否合并草稿）
+        const fetchWorkHourDetail = async (workHourId, isDraft = true) => {
+            return await request('/api/v1/workhour/detail', {
+                method: 'POST',
+                body: JSON.stringify({ workHourId, isDraft })
+            });
+        };
+
+        // 草稿 vs 原数据对话框
+        const workHourCompareDialog = reactive({
+            visible: false,
+            loading: false,
+            original: null,
+            draft: null
+        });
+
+        const compareDraftWithOriginal = async (draftRow) => {
             try {
-                const action = workHour.status === 'ENABLED' ? '禁用' : '启用';
-                await ElMessageBox.confirm(
-                    `确定要${action}该工时吗？`,
-                    `${action}确认`,
-                    {
-                        confirmButtonText: '确定',
-                        cancelButtonText: '取消',
-                        type: 'warning'
-                    }
-                );
-                
-                const url = workHour.status === 'ENABLED' ? 
-                    `/api/v1/workhour/disable?workHourId=${workHour.id}` : 
-                    `/api/v1/workhour/enable?workHourId=${workHour.id}`;
-                
-                await request(url, { method: 'POST' });
-                
-                // 立即更新本地状态
-                workHour.status = workHour.status === 'ENABLED' ? 'DISABLED' : 'ENABLED';
-                
-                ElMessage.success(`${action}成功`);
-                
-                // 刷新数据，确保状态同步
-                if (workHour.isMainWorkHour) {
-                    // 如果是主工时，刷新整个列表
-                    await refreshWorkHours();
-                } else if (workHour.parentId) {
-                    // 如果是子工时，刷新子工时列表
-                    // 清除缓存，强制重新加载
-                    delete subWorkHours[workHour.parentId];
-                    await loadSubWorkHours(workHour.parentId);
+                const workHourId = draftRow?.workHourVO?.id;
+                if (!workHourId) {
+                    ElMessage.warning('草稿缺少工时ID，无法对比');
+                    return;
                 }
-            } catch (error) {
-                if (error !== 'cancel') {
-                    console.error('切换工时状态失败:', error);
-                    ElMessage.error('操作失败: ' + (error.message || '未知错误'));
-                }
+                workHourCompareDialog.loading = true;
+                // 原始数据（不合并草稿）
+                const original = await fetchWorkHourDetail(workHourId, false);
+                workHourCompareDialog.original = original || null;
+                workHourCompareDialog.draft = draftRow.workHourVO || null;
+                workHourCompareDialog.visible = true;
+            } catch (e) {
+                console.error('对比原数据失败:', e);
+                ElMessage.error(e?.message || '对比原数据失败');
+            } finally {
+                workHourCompareDialog.loading = false;
             }
         };
 
-        // 删除工时
-        const deleteWorkHour = async (workHour) => {
+        // 带锁的确认操作：确认后执行，不释放锁；取消则释放锁
+        const confirmWithLock = async (workHour, confirmText, onConfirmed) => {
             try {
-                await ElMessageBox.confirm(
-                    '确定要删除该工时吗？',
-                    '删除确认',
-                    {
-                        confirmButtonText: '确定',
-                        cancelButtonText: '取消',
-                        type: 'warning'
-                    }
-                );
-                
-                await request(`/api/v1/workhour/delete?workHourId=${workHour.id}`, { method: 'POST' });
-                
-                ElMessage.success('删除成功');
-                
-                // 刷新数据，确保状态同步
+                const res = await acquireEditLock(workHour.id);
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return false;
+                }
+                await ElMessageBox.confirm(confirmText, '确认操作', {
+                    confirmButtonText: '确定',
+                    cancelButtonText: '取消',
+                    type: 'warning'
+                });
+                await onConfirmed();
+                return true;
+            } catch (e) {
+                if (e !== 'cancel') {
+                    console.error('操作失败:', e);
+                    ElMessage.error(e?.message || '操作失败');
+                } else {
+                    // 用户取消：释放锁
+                    try { await releaseEditLock(workHour.id); } catch {}
+                }
+                return false;
+            }
+        };
+
+        // 切换工时状态（改为先获取锁，再确认，确认后执行；不释放锁）
+        const toggleWorkHourStatus = async (workHour) => {
+            const action = workHour.status === 'ENABLED' ? '禁用' : '启用';
+            const ok = await confirmWithLock(workHour, `确定要${action}该工时吗？`, async () => {
+                const url = workHour.status === 'ENABLED' ?
+                    `/api/v1/workhour/disable?workHourId=${workHour.id}` :
+                    `/api/v1/workhour/enable?workHourId=${workHour.id}`;
+                await request(url, { method: 'POST' });
+                // 立即刷新视图
                 if (workHour.isMainWorkHour) {
-                    // 如果是主工时，刷新整个列表
                     await refreshWorkHours();
                 } else if (workHour.parentId) {
-                    // 如果是子工时，刷新子工时列表
-                    // 清除缓存，强制重新加载
+                    delete subWorkHours[workHour.parentId];
+                    await loadSubWorkHours(workHour.parentId, true);
+                }
+                ElMessage.success(`${action}成功`);
+            });
+            return ok;
+        };
+
+        // 删除工时（改为先获取锁，再确认，确认后执行；不释放锁）
+        const deleteWorkHour = async (workHour) => {
+            const ok = await confirmWithLock(workHour, '确定要删除该工时吗？', async () => {
+                await request(`/api/v1/workhour/delete?workHourId=${workHour.id}`, { method: 'POST' });
+                ElMessage.success('删除成功');
+                if (workHour.isMainWorkHour) {
+                    await refreshWorkHours();
+                } else if (workHour.parentId) {
                     delete subWorkHours[workHour.parentId];
                     await loadSubWorkHours(workHour.parentId);
                 }
-            } catch (error) {
-                if (error !== 'cancel') {
-                    console.error('删除工时失败:', error);
-                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
-                }
-            }
+            });
+            return ok;
         };
 
         // 显示批量上传子工时对话框
@@ -4199,7 +5945,9 @@ const viewPartDetail = async (part) => {
                 const response = await fetch(`${API_BASE}/api/v1/workhour/download_template`, {
                     method: 'GET',
                     headers: {
-                        'Accept': 'application/octet-stream'
+                        'Accept': 'application/octet-stream',
+                        'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                        ...(() => { const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })()); return sid ? { 'x-session-id': String(sid) } : {}; })()
                     }
                 });
                 
@@ -4278,10 +6026,1835 @@ const viewPartDetail = async (part) => {
             }
         };
 
+        // ================ 工时模板管理 ================
+        
+        // 刷新工时模板列表
+        const refreshWorkHourFormats = async () => {
+            try {
+                workHourFormatLoading.value = true;
+                const payload = {
+                    codeKeyword: workHourFormatSearch.codeKeyword || undefined,
+                    description: workHourFormatSearch.description || undefined,
+                    type: workHourFormatSearch.type || undefined,
+                    status: workHourFormatSearch.status || undefined,
+                    pageNo: workHourFormatPagination.pageNo,
+                    pageSize: workHourFormatPagination.pageSize
+                };
+                const resp = await request('/api/v1/workhour-format/query_page', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+                workHourFormats.value = resp.records || [];
+                workHourFormatPagination.total = resp.total || 0;
+                console.log('获取工时模板列表成功，数量:', workHourFormats.value.length);
+            } catch (error) {
+                console.error('获取工时模板列表失败:', error);
+                ElMessage.error('获取工时模板列表失败: ' + (error.message || '未知错误'));
+                workHourFormats.value = [];
+                workHourFormatPagination.total = 0;
+            } finally {
+                workHourFormatLoading.value = false;
+            }
+        };
+
+        // 搜索工时模板
+        const searchWorkHourFormats = () => {
+            workHourFormatPagination.pageNo = 1;
+            refreshWorkHourFormats();
+        };
+
+        // 清空搜索条件
+        const clearWorkHourFormatSearch = () => {
+            workHourFormatSearch.codeKeyword = '';
+            workHourFormatSearch.description = '';
+            workHourFormatSearch.type = '';
+            workHourFormatSearch.status = '';
+            searchWorkHourFormats();
+        };
+
+        // 分页变化处理
+        const handleWorkHourFormatPageChange = (pageNo) => {
+            workHourFormatPagination.pageNo = pageNo;
+            refreshWorkHourFormats();
+        };
+
+        const handleWorkHourFormatSizeChange = (pageSize) => {
+            workHourFormatPagination.pageSize = pageSize;
+            workHourFormatPagination.pageNo = 1;
+            refreshWorkHourFormats();
+        };
+
+        // 显示创建工时模板对话框
+        const showCreateWorkHourFormatDialog = () => {
+            workHourFormatDialog.isEdit = false;
+            workHourFormatDialog.form = {
+                code: '',
+                description: '',
+                type: '',
+                creator: currentUser.value || ''
+            };
+            workHourFormatDialog.visible = true;
+        };
+
+        // 显示编辑工时模板对话框
+        const showEditWorkHourFormatDialog = async (row) => {
+            try {
+                // 先获取编辑锁
+                const res = await acquireEditLock(row.id, 30, 'WORK_HOUR_FORMAT');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                workHourFormatDialog.isEdit = true;
+                workHourFormatDialog.form = {
+                    id: row.id,
+                    code: row.code,
+                    description: row.description,
+                    type: row.type,
+                    status: row.status,
+                    creator: row.creator
+                };
+                workHourFormatDialog.lockBizKey = row.id;
+                workHourFormatDialog.sessionId = res.sessionId;
+                workHourFormatDialog.visible = true;
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
+        };
+
+        // 对话框关闭时释放锁
+        const onWorkHourFormatDialogClosed = async () => {
+            const bizKey = workHourFormatDialog.lockBizKey;
+            
+            // 如果这条数据已经进入草稿锁定状态，不释放锁
+            if (bizKey && permanentlyLockedWorkHourFormats.has(bizKey)) {
+                console.log(`工时模板[${bizKey}]已进入草稿锁定状态，不释放锁`);
+                workHourFormatDialog.lockBizKey = null;
+                workHourFormatDialog.sessionId = null;
+                return;
+            }
+            
+            // 否则正常释放锁（用户取消或未提交）
+            if (bizKey) {
+                console.log(`工时模板[${bizKey}]未提交，释放锁`);
+                await releaseEditLock(bizKey, 'WORK_HOUR_FORMAT');
+                workHourFormatDialog.lockBizKey = null;
+                workHourFormatDialog.sessionId = null;
+            }
+        };
+
+        // 提交工时模板（创建/更新）
+        const submitWorkHourFormat = async () => {
+            try {
+                workHourFormatDialog.loading = true;
+                
+                if (workHourFormatDialog.isEdit) {
+                    // 更新
+                    await request('/api/v1/workhour-format/update', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            workHourFormatId: workHourFormatDialog.form.id,
+                            code: workHourFormatDialog.form.code,
+                            description: workHourFormatDialog.form.description,
+                            type: workHourFormatDialog.form.type,
+                            status: workHourFormatDialog.form.status
+                        })
+                    });
+                    ElMessage.success('更新成功，数据已保存为草稿，提交审核前将保持锁定');
+                } else {
+                    // 创建
+                    await request('/api/v1/workhour-format/create', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            code: workHourFormatDialog.form.code,
+                            description: workHourFormatDialog.form.description,
+                            type: workHourFormatDialog.form.type,
+                            creator: workHourFormatDialog.form.creator
+                        })
+                    });
+                    ElMessage.success('创建成功');
+                }
+                
+                // 提交成功后清空锁信息，不释放锁（草稿状态下保持锁定）
+                // 只有在编辑模式下才保持锁，创建模式下不需要锁
+                if (workHourFormatDialog.isEdit) {
+                    // 编辑模式：记录到持久锁定集合，后续不再释放锁
+                    const bizKey = workHourFormatDialog.form.id;
+                    permanentlyLockedWorkHourFormats.add(bizKey);
+                    console.log(`工时模板[${bizKey}]进入草稿锁定状态，后续不再释放锁`);
+                    workHourFormatDialog.lockBizKey = null;
+                    workHourFormatDialog.sessionId = null;
+                }
+                
+                workHourFormatDialog.visible = false;
+                refreshWorkHourFormats();
+            } catch (error) {
+                console.error('操作失败:', error);
+                ElMessage.error('操作失败: ' + (error.message || '未知错误'));
+            } finally {
+                workHourFormatDialog.loading = false;
+            }
+        };
+
+        // 启用工时模板（需要编辑锁）
+        const enableWorkHourFormat = async (row) => {
+            try {
+                // 1. 先获取编辑锁
+                const lockResult = await acquireEditLock(row.id, 30, 'WORK_HOUR_FORMAT');
+                
+                if (!lockResult || !lockResult.success) {
+                    // 锁获取失败，提示被占用
+                    const lockHolder = lockResult?.lockedHolderDisplayName || lockResult?.lockHolder || '其他用户';
+                    const expireTime = lockResult?.expireTime || '-';
+                    ElMessageBox.alert(
+                        `该工时模板正在被 ${lockHolder} 编辑中，预计释放时间：${expireTime}`,
+                        '无法操作',
+                        { type: 'warning' }
+                    );
+                    return;
+                }
+                
+                // 2. 获取锁成功，询问用户确认
+                await ElMessageBox.confirm(
+                    '确定要启用该工时模板吗？操作后数据将保存为草稿，提交审核前将保持锁定。',
+                    '确认启用',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }
+                );
+                
+                // 3. 执行启用操作
+                await request(`/api/v1/workhour-format/enable?workHourFormatId=${row.id}`, {
+                    method: 'POST'
+                });
+                
+                // 4. 操作成功，记录到持久锁定集合，不释放锁（数据进入草稿状态）
+                permanentlyLockedWorkHourFormats.add(row.id);
+                console.log(`工时模板[${row.id}]启用成功，进入草稿锁定状态`);
+                ElMessage.success('启用成功，数据已保存为草稿，提交审核前将保持锁定');
+                refreshWorkHourFormats();
+                
+            } catch (error) {
+                // 操作失败或取消，检查是否需要释放锁
+                // 如果这条数据已经在草稿锁定状态，不释放锁
+                if (!permanentlyLockedWorkHourFormats.has(row.id)) {
+                    try {
+                        await releaseEditLock(row.id, 'WORK_HOUR_FORMAT');
+                        console.log(`工时模板[${row.id}]操作取消/失败，释放锁`);
+                    } catch (e) {
+                        console.error('释放锁失败:', e);
+                    }
+                } else {
+                    console.log(`工时模板[${row.id}]已在草稿锁定状态，不释放锁`);
+                }
+                
+                if (error !== 'cancel') {
+                    console.error('启用失败:', error);
+                    ElMessage.error('启用失败: ' + (error.message || '未知错误'));
+                }
+            }
+        };
+
+        // 禁用工时模板（需要编辑锁）
+        const disableWorkHourFormat = async (row) => {
+            try {
+                // 1. 先获取编辑锁
+                const lockResult = await acquireEditLock(row.id, 30, 'WORK_HOUR_FORMAT');
+                
+                if (!lockResult || !lockResult.success) {
+                    // 锁获取失败，提示被占用
+                    const lockHolder = lockResult?.lockedHolderDisplayName || lockResult?.lockHolder || '其他用户';
+                    const expireTime = lockResult?.expireTime || '-';
+                    ElMessageBox.alert(
+                        `该工时模板正在被 ${lockHolder} 编辑中，预计释放时间：${expireTime}`,
+                        '无法操作',
+                        { type: 'warning' }
+                    );
+                    return;
+                }
+                
+                // 2. 获取锁成功，询问用户确认
+                await ElMessageBox.confirm(
+                    '确定要禁用该工时模板吗？操作后数据将保存为草稿，提交审核前将保持锁定。',
+                    '确认禁用',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'warning'
+                    }
+                );
+                
+                // 3. 执行禁用操作
+                await request(`/api/v1/workhour-format/disable?workHourFormatId=${row.id}`, {
+                    method: 'POST'
+                });
+                
+                // 4. 操作成功，记录到持久锁定集合，不释放锁（数据进入草稿状态）
+                permanentlyLockedWorkHourFormats.add(row.id);
+                console.log(`工时模板[${row.id}]禁用成功，进入草稿锁定状态`);
+                ElMessage.success('禁用成功，数据已保存为草稿，提交审核前将保持锁定');
+                refreshWorkHourFormats();
+                
+            } catch (error) {
+                // 操作失败或取消，检查是否需要释放锁
+                // 如果这条数据已经在草稿锁定状态，不释放锁
+                if (!permanentlyLockedWorkHourFormats.has(row.id)) {
+                    try {
+                        await releaseEditLock(row.id, 'WORK_HOUR_FORMAT');
+                        console.log(`工时模板[${row.id}]操作取消/失败，释放锁`);
+                    } catch (e) {
+                        console.error('释放锁失败:', e);
+                    }
+                } else {
+                    console.log(`工时模板[${row.id}]已在草稿锁定状态，不释放锁`);
+                }
+                
+                if (error !== 'cancel') {
+                    console.error('禁用失败:', error);
+                    ElMessage.error('禁用失败: ' + (error.message || '未知错误'));
+                }
+            }
+        };
+
+        // 删除工时模板（需要编辑锁）
+        const deleteWorkHourFormat = async (row) => {
+            try {
+                // 1. 先获取编辑锁
+                const lockResult = await acquireEditLock(row.id, 30, 'WORK_HOUR_FORMAT');
+                
+                if (!lockResult || !lockResult.success) {
+                    // 锁获取失败，提示被占用
+                    const lockHolder = lockResult?.lockedHolderDisplayName || lockResult?.lockHolder || '其他用户';
+                    const expireTime = lockResult?.expireTime || '-';
+                    ElMessageBox.alert(
+                        `该工时模板正在被 ${lockHolder} 编辑中，预计释放时间：${expireTime}`,
+                        '无法操作',
+                        { type: 'warning' }
+                    );
+                    return;
+                }
+                
+                // 2. 获取锁成功，询问用户确认
+                await ElMessageBox.confirm(
+                    '确定要删除该工时模板吗？操作后数据将保存为草稿，提交审核前将保持锁定。',
+                    '确认删除',
+                    {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        type: 'error'
+                    }
+                );
+                
+                // 3. 执行删除操作
+                await request(`/api/v1/workhour-format/delete?workHourFormatId=${row.id}`, {
+                    method: 'POST'
+                });
+                
+                // 4. 操作成功，记录到持久锁定集合，不释放锁（数据进入草稿状态）
+                permanentlyLockedWorkHourFormats.add(row.id);
+                console.log(`工时模板[${row.id}]删除成功，进入草稿锁定状态`);
+                ElMessage.success('删除成功，数据已保存为草稿，提交审核前将保持锁定');
+                refreshWorkHourFormats();
+                
+            } catch (error) {
+                // 操作失败或取消，检查是否需要释放锁
+                // 如果这条数据已经在草稿锁定状态，不释放锁
+                if (!permanentlyLockedWorkHourFormats.has(row.id)) {
+                    try {
+                        await releaseEditLock(row.id, 'WORK_HOUR_FORMAT');
+                        console.log(`工时模板[${row.id}]操作取消/失败，释放锁`);
+                    } catch (e) {
+                        console.error('释放锁失败:', e);
+                    }
+                } else {
+                    console.log(`工时模板[${row.id}]已在草稿锁定状态，不释放锁`);
+                }
+                
+                if (error !== 'cancel') {
+                    console.error('删除失败:', error);
+                    ElMessage.error('删除失败: ' + (error.message || '未知错误'));
+                }
+            }
+        };
+
+        // 工时模板表格行样式
+        const getWorkHourFormatRowClassName = ({ row }) => {
+            if (row.status === 'DELETED') {
+                return 'deleted-row';
+            }
+            return '';
+        };
+
+        // 下载工时模板Excel模板
+        const downloadWorkHourFormatTemplate = async () => {
+            try {
+                const response = await fetch(apiBaseUrl + '/api/v1/workhour-format/download_template');
+                if (!response.ok) {
+                    throw new Error('下载失败');
+                }
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = '工时模板批量上传模板.xlsx';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                ElMessage.success('下载成功');
+            } catch (error) {
+                console.error('下载模板失败:', error);
+                ElMessage.error('下载失败: ' + (error.message || '未知错误'));
+            }
+        };
+
+        // 处理批量上传成功
+        const handleWorkHourFormatBatchUploadSuccess = (response) => {
+            if (response.code === '0000' && response.data) {
+                const results = response.data;
+                workHourFormatBatchResultDialog.results = results;
+                workHourFormatBatchResultDialog.successCount = results.filter(r => r.success).length;
+                workHourFormatBatchResultDialog.failCount = results.filter(r => !r.success).length;
+                workHourFormatBatchResultDialog.visible = true;
+                
+                ElMessage.success(`导入完成！成功: ${workHourFormatBatchResultDialog.successCount} 条，失败: ${workHourFormatBatchResultDialog.failCount} 条`);
+                refreshWorkHourFormats();
+            } else {
+                ElMessage.error('导入失败: ' + (response.info || '未知错误'));
+            }
+        };
+
+        // 处理批量上传失败
+        const handleWorkHourFormatBatchUploadError = (error) => {
+            console.error('批量上传失败:', error);
+            ElMessage.error('上传失败: ' + (error.message || '未知错误'));
+        };
+
+        // 处理上传模板文件成功
+        const handleWorkHourFormatTemplateUploadSuccess = (response) => {
+            if (response.code === '0000') {
+                ElMessage.success('模板文件上传成功！');
+            } else {
+                ElMessage.error('上传失败: ' + (response.info || '未知错误'));
+            }
+        };
+
+        // 处理上传模板文件失败
+        const handleWorkHourFormatTemplateUploadError = (error) => {
+            console.error('上传模板文件失败:', error);
+            ElMessage.error('上传失败: ' + (error.message || '未知错误'));
+        };
+
+        // 打开工时模板草稿对话框
+        const openWorkHourFormatDraftDialog = async (opType = 'CREATE', pageNo = 1, pageSize = 10) => {
+            try {
+                workHourFormatDraftDialog.loading = true;
+                const data = await request('/api/v1/workhour-format/query_draft', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        opType: opType,
+                        pageNo: pageNo,
+                        pageSize: pageSize
+                    })
+                });
+                
+                // 更新分页信息
+                workHourFormatDraftDialog.pagination.pageNo = data.pageNo || 1;
+                workHourFormatDraftDialog.pagination.pageSize = data.pageSize || 10;
+                workHourFormatDraftDialog.pagination.total = data.total || 0;
+                workHourFormatDraftDialog.pagination.totalPages = data.totalPages || 0;
+                
+                // 根据操作类型更新对应的数据
+                if (opType === 'CREATE') {
+                    workHourFormatDraftDialog.created = Array.isArray(data?.workHourFormatDrafts) ? data.workHourFormatDrafts : [];
+                } else if (opType === 'UPDATE') {
+                    workHourFormatDraftDialog.updated = Array.isArray(data?.workHourFormatDrafts) ? data.workHourFormatDrafts : [];
+                } else if (opType === 'DELETE') {
+                    workHourFormatDraftDialog.deleted = Array.isArray(data?.workHourFormatDrafts) ? data.workHourFormatDrafts : [];
+                }
+                
+                workHourFormatDraftDialog.visible = true;
+            } catch (e) {
+                console.error('查询工时模板草稿失败:', e);
+                ElMessage.error(e?.message || '查询草稿失败');
+            } finally {
+                workHourFormatDraftDialog.loading = false;
+            }
+        };
+
+        // 删除工时模板草稿
+        const handleDeleteWorkHourFormatDraft = async (row) => {
+            try {
+                let draftId = row?.id ?? row?.draftId;
+                if (draftId == null) {
+                    ElMessage.error('草稿ID不存在');
+                    return;
+                }
+                
+                await ElMessageBox.confirm('确定要删除该草稿吗？', '提示', {
+                    confirmButtonText: '确定',
+                    cancelButtonText: '取消',
+                    type: 'warning'
+                });
+                
+                await request(`/api/v1/lock/delete_draft?draftId=${draftId}`, {
+                    method: 'POST'
+                });
+                
+                ElMessage.success('删除草稿成功');
+                // 重新加载当前页草稿
+                openWorkHourFormatDraftDialog('CREATE', workHourFormatDraftDialog.pagination.pageNo, workHourFormatDraftDialog.pagination.pageSize);
+            } catch (error) {
+                if (error !== 'cancel') {
+                    console.error('删除草稿失败:', error);
+                    ElMessage.error(error?.message || '删除草稿失败');
+                }
+            }
+        };
+
+        // 对比工时模板草稿与原数据
+        const compareWorkHourFormatDraftWithOriginal = async (row) => {
+            try {
+                workHourFormatCompareDialog.loading = true;
+                workHourFormatCompareDialog.visible = true;
+                
+                const draftData = row?.workHourFormatVO;
+                workHourFormatCompareDialog.draft = draftData;
+                
+                // 如果有原始ID，查询原始数据（不合并草稿）
+                if (draftData?.id) {
+                    try {
+                        const originalData = await request('/api/v1/workhour-format/detail', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                                workHourFormatId: draftData.id,
+                                isDraft: false  // 不合并草稿，查询原始数据
+                            })
+                        });
+                        workHourFormatCompareDialog.original = originalData;
+                    } catch (e) {
+                        console.warn('查询原数据失败（可能已删除）:', e);
+                        workHourFormatCompareDialog.original = null;
+                    }
+                } else {
+                    workHourFormatCompareDialog.original = null;
+                }
+            } catch (e) {
+                console.error('对比失败:', e);
+                ElMessage.error(e?.message || '对比失败');
+            } finally {
+                workHourFormatCompareDialog.loading = false;
+            }
+        };
+
+        // ======== 编辑预占锁：获取 / 释放 ========
+		const acquireEditLock = async (bizKey, ttlMinutes = 30, bizType = 'WORK_HOUR') => {
+			const res = await request('/api/v1/lock/acquire_edit_lock', {
+				method: 'POST',
+				body: JSON.stringify({ bizKey, ttl: ttlMinutes, bizType })
+			});
+			if (res && res.sessionId) {
+				currentSessionId.value = res.sessionId;
+				try { localStorage.setItem('sessionId', String(res.sessionId)); } catch {}
+			}
+			return res;
+		};
+
+		// 统一格式化锁持有者
+		const formatLockHolder = (res) => {
+			const displayName = res && res.lockedHolderDisplayName;
+			const username = res && res.lockHolder;
+			if (displayName && username) return `${displayName}（${username}）`;
+			return displayName || username || '他人';
+		};
+
+		// 设置 scopeId（用于区分不同车型和业务类型的草稿）
+		const setScopeId = (modelId, bizType) => {
+			if (modelId) {
+				// 如果有车型ID，格式为: modelId_BizType
+				currentScopeId.value = `${modelId}_${bizType}`;
+			} else {
+				// 如果没有车型ID（通用业务），直接使用业务类型
+				currentScopeId.value = bizType;
+			}
+		};
+
+		const releaseEditLock = async (bizKey, bizType = 'WORK_HOUR') => {
+			try {
+				await request(`/api/v1/lock/release_edit_lock?bizKey=${bizKey}&bizType=${bizType}`, { method: 'POST' });
+			} catch (e) {
+				console.warn('释放编辑锁失败(忽略):', e);
+			}
+		};
+
+        // 对话框关闭时释放锁
+        const onMainDialogClosed = async () => {
+            if (mainKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                mainKeepLockOnClose.value = false;
+                return;
+            }
+            if (mainWorkHourDialog.lockBizKey) {
+                await releaseEditLock(mainWorkHourDialog.lockBizKey);
+                mainWorkHourDialog.lockBizKey = null;
+                mainWorkHourDialog.sessionId = null;
+            }
+        };
+        const onSubDialogClosed = async () => {
+            if (subKeepLockOnClose.value) {
+                subKeepLockOnClose.value = false;
+                return;
+            }
+            if (subWorkHourDialog.lockBizKey) {
+                await releaseEditLock(subWorkHourDialog.lockBizKey);
+                subWorkHourDialog.lockBizKey = null;
+                subWorkHourDialog.sessionId = null;
+            }
+        };
+        
+        // 配置类别对话框关闭时释放锁
+        const onCategoryDialogClosed = async () => {
+            if (categoryKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                categoryKeepLockOnClose.value = false;
+                return;
+            }
+            
+            // 如果是已编辑过的记录，永不释放锁（由后端超时处理）
+            if (categoryDialog.lockBizKey && editedCategories.value.has(categoryDialog.lockBizKey)) {
+                console.log('已编辑记录，保持锁定状态:', categoryDialog.lockBizKey);
+                return;
+            }
+            
+            // 仅在获取锁后未提交就关闭的情况下释放锁
+            if (categoryDialog.lockBizKey) {
+                await releaseEditLock(categoryDialog.lockBizKey, 'CONFIG_CATEGORY');
+                categoryDialog.lockBizKey = null;
+                categoryDialog.sessionId = null;
+            }
+        };
+        
+        // 备件对话框关闭时释放锁
+        const onPartDialogClosed = async () => {
+            if (partKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                partKeepLockOnClose.value = false;
+                return;
+            }
+            
+            // 如果是已编辑过的记录，永不释放锁（由后端超时处理）
+            if (partDialog.lockBizKey && permanentlyLockedParts.has(partDialog.lockBizKey)) {
+                console.log('已编辑备件记录，保持锁定状态:', partDialog.lockBizKey);
+                return;
+            }
+            
+            // 仅在获取锁后未提交就关闭的情况下释放锁
+            if (partDialog.lockBizKey) {
+                await releaseEditLock(partDialog.lockBizKey, 'PART');
+                partDialog.lockBizKey = null;
+                partDialog.sessionId = null;
+            }
+        };
+        
+        // 配置项对话框关闭时释放锁
+        const onItemDialogClosed = async () => {
+            if (itemKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                itemKeepLockOnClose.value = false;
+                return;
+            }
+            
+            // 如果是已编辑过的记录，永不释放锁（由后端超时处理）
+            if (itemDialog.lockBizKey && editedItems.value.has(itemDialog.lockBizKey)) {
+                console.log('已编辑记录，保持锁定状态:', itemDialog.lockBizKey);
+                return;
+            }
+            
+            // 仅在获取锁后未提交就关闭的情况下释放锁
+            if (itemDialog.lockBizKey) {
+                await releaseEditLock(itemDialog.lockBizKey, 'CONFIG_ITEM');
+                itemDialog.lockBizKey = null;
+                itemDialog.sessionId = null;
+            }
+        };
+        
+        // 系统大类对话框关闭时释放锁
+        const onSysCategoryDialogClosed = async () => {
+            if (sysCategoryKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                sysCategoryKeepLockOnClose.value = false;
+                return;
+            }
+            
+            // 如果是已编辑过的记录，永不释放锁（由后端超时处理）
+            if (sysCategoryDialog.lockBizKey && editedSysCategories.value.has(sysCategoryDialog.lockBizKey)) {
+                console.log('已编辑记录，保持锁定状态:', sysCategoryDialog.lockBizKey);
+                return;
+            }
+            
+            // 仅在获取锁后未提交就关闭的情况下释放锁
+            if (sysCategoryDialog.lockBizKey) {
+                await releaseEditLock(sysCategoryDialog.lockBizKey, 'SYSTEM_CATEGORY');
+                sysCategoryDialog.lockBizKey = null;
+                sysCategoryDialog.sessionId = null;
+            }
+        };
+        
+        // 系统分组对话框关闭时释放锁
+        const onSysGroupDialogClosed = async () => {
+            if (sysGroupKeepLockOnClose.value) {
+                // 保存关闭：不释放锁，仅重置标志
+                sysGroupKeepLockOnClose.value = false;
+                return;
+            }
+            
+            // 如果是已编辑过的记录，永不释放锁（由后端超时处理）
+            if (sysGroupDialog.lockBizKey && editedSysGroups.value.has(sysGroupDialog.lockBizKey)) {
+                console.log('已编辑记录，保持锁定状态:', sysGroupDialog.lockBizKey);
+                return;
+            }
+            
+            // 仅在获取锁后未提交就关闭的情况下释放锁
+            if (sysGroupDialog.lockBizKey) {
+                await releaseEditLock(sysGroupDialog.lockBizKey, 'SYSTEM_GROUP');
+                sysGroupDialog.lockBizKey = null;
+                sysGroupDialog.sessionId = null;
+            }
+        };
+
+        // 页面关闭时兜底释放（仅释放未编辑过的锁）
+        onMounted(() => {
+            window.addEventListener('beforeunload', () => {
+                if (mainWorkHourDialog.lockBizKey) {
+                    releaseEditLock(mainWorkHourDialog.lockBizKey);
+                }
+                if (subWorkHourDialog.lockBizKey) {
+                    releaseEditLock(subWorkHourDialog.lockBizKey);
+                }
+                // 配置类别和配置项的锁不在这里释放
+                // 一旦编辑过，锁由后端超时机制处理
+                // 如果未编辑就关闭页面，锁会由后端超时释放
+            });
+        });
+
+        const draftDialog = reactive({
+            visible: false,
+            loading: false,
+            created: [],
+            updated: [],
+            deleted: [],
+            // 分页信息
+            pagination: {
+                pageNo: 1,
+                pageSize: 10,
+                total: 0,
+                totalPages: 0
+            }
+        });
+
+        const openDraftDialog = async (opType = 'CREATE', pageNo = 1, pageSize = 10) => {
+            try {
+                draftDialog.loading = true;
+                const data = await request('/api/v1/workhour/query_draft', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        opType: opType,
+                        pageNo: pageNo,
+                        pageSize: pageSize
+                    })
+                });
+                
+                // 更新分页信息
+                draftDialog.pagination.pageNo = data.pageNo || 1;
+                draftDialog.pagination.pageSize = data.pageSize || 10;
+                draftDialog.pagination.total = data.total || 0;
+                draftDialog.pagination.totalPages = data.totalPages || 0;
+                
+                // 根据操作类型更新对应的数据
+                if (opType === 'CREATE') {
+                    draftDialog.created = Array.isArray(data?.workHourDrafts) ? data.workHourDrafts : [];
+                } else if (opType === 'UPDATE') {
+                    draftDialog.updated = Array.isArray(data?.workHourDrafts) ? data.workHourDrafts : [];
+                } else if (opType === 'DELETE') {
+                    draftDialog.deleted = Array.isArray(data?.workHourDrafts) ? data.workHourDrafts : [];
+                }
+                
+                draftDialog.visible = true;
+            } catch (e) {
+                console.error('查询草稿失败:', e);
+                ElMessage.error(e?.message || '查询草稿失败');
+            } finally {
+                draftDialog.loading = false;
+            }
+        };
+
+        const deleteDraftBySeq = async (seqNo) => {
+            if (seqNo == null || Number.isNaN(Number(seqNo))) {
+                throw new Error('无效的草稿序号');
+            }
+            return await request(`/api/v1/lock/delete_draft?seqNo=${encodeURIComponent(seqNo)}`, {
+                method: 'POST'
+            });
+        };
+
+        const handleDeleteDraft = async (row) => {
+            try {
+                // 新版以 draftId 删除；草稿查询返回 WorkHourDraftVO{id, workHourVO}
+                let draftId = row?.id ?? row?.draftId;
+                if (draftId == null) {
+                    const { value } = await ElMessageBox.prompt('请输入要删除的草稿ID（draftId）', '删除草稿', {
+                        confirmButtonText: '确定',
+                        cancelButtonText: '取消',
+                        inputPattern: /^\d+$/,
+                        inputErrorMessage: '请输入数字ID'
+                    });
+                    draftId = Number(value);
+                }
+                await ElMessageBox.confirm('确认删除该条草稿吗？', '确认删除', {
+                    confirmButtonText: '删除',
+                    cancelButtonText: '取消',
+                    type: 'warning'
+                });
+                const ok = await request(`/api/v1/lock/delete_draft?draftId=${encodeURIComponent(draftId)}`, { method: 'POST' });
+                if (ok) {
+                    ElMessage.success('删除草稿成功');
+                    // 重新加载当前页草稿
+                    await openDraftDialog('CREATE', draftDialog.pagination.pageNo, draftDialog.pagination.pageSize);
+                } else {
+                    ElMessage.warning('草稿可能未删除');
+                }
+            } catch (e) {
+                if (e !== 'cancel') {
+                    console.error('删除草稿失败:', e);
+                    ElMessage.error(e?.message || '删除草稿失败');
+                }
+            }
+        };
+
+        // 工时草稿分页处理函数
+        const handleDraftPageChange = (pageNo, opType = 'CREATE') => {
+            draftDialog.pagination.pageNo = pageNo;
+            openDraftDialog(opType, pageNo, draftDialog.pagination.pageSize);
+        };
+
+        const handleDraftSizeChange = (pageSize, opType = 'CREATE') => {
+            draftDialog.pagination.pageSize = pageSize;
+            draftDialog.pagination.pageNo = 1;
+            openDraftDialog(opType, 1, pageSize);
+        };
+
+        // 工时模板草稿分页处理函数
+        const handleWorkHourFormatDraftPageChange = (pageNo, opType = 'CREATE') => {
+            workHourFormatDraftDialog.pagination.pageNo = pageNo;
+            openWorkHourFormatDraftDialog(opType, pageNo, workHourFormatDraftDialog.pagination.pageSize);
+        };
+
+        const handleWorkHourFormatDraftSizeChange = (pageSize, opType = 'CREATE') => {
+            workHourFormatDraftDialog.pagination.pageSize = pageSize;
+            workHourFormatDraftDialog.pagination.pageNo = 1;
+            openWorkHourFormatDraftDialog(opType, 1, pageSize);
+        };
+
+        // 工时草稿标签页切换处理
+        const handleDraftTabChange = (tabName) => {
+            // 重置分页到第一页
+            draftDialog.pagination.pageNo = 1;
+            // 根据标签页名称加载对应数据
+            openDraftDialog(tabName, 1, draftDialog.pagination.pageSize);
+        };
+
+        // 工时模板草稿标签页切换处理
+        const handleWorkHourFormatDraftTabChange = (tabName) => {
+            // 重置分页到第一页
+            workHourFormatDraftDialog.pagination.pageNo = 1;
+            // 根据标签页名称加载对应数据
+            openWorkHourFormatDraftDialog(tabName, 1, workHourFormatDraftDialog.pagination.pageSize);
+        };
+
+        // ===== 系统大类/分组（System）管理 =====
+        const sysCategories = ref([]);
+        const sysCategoryLoading = ref(false);
+        const sysCategoryDialog = reactive({
+            visible: false,
+            isEdit: false,
+            loading: false,
+            lockBizKey: null,
+            sessionId: null,
+            form: {
+                id: null,
+                categoryCode: '',
+                categoryName: '',
+                categoryNameEn: '',
+                sortOrder: 1,
+                status: 'ENABLED',
+                creator: '管理员'
+            },
+            rules: {
+                categoryCode: [ { required: true, message: '请输入大类编码', trigger: 'blur' } ],
+                categoryName: [ { required: true, message: '请输入大类名称', trigger: 'blur' } ],
+                status: [ { required: true, message: '请选择状态', trigger: 'change' } ],
+                creator: [ { required: false, message: '请输入创建人', trigger: 'blur' } ]
+            }
+        });
+        const sysGroups = ref([]);
+        const sysGroupLoading = ref(false);
+        const selectedSysCategoryId = ref(null);
+        const sysGroupDialog = reactive({
+            visible: false,
+            isEdit: false,
+            loading: false,
+            lockBizKey: null,
+            sessionId: null,
+            form: {
+                id: null,
+                categoryId: null,
+                groupCode: '',
+                groupName: '',
+                groupNameEn: '',
+                sortOrder: 1,
+                status: 'ENABLED',
+                creator: '管理员'
+            },
+            rules: {
+                categoryId: [ { required: true, message: '请选择所属大类', trigger: 'change' } ],
+                groupCode: [ { required: true, message: '请输入分组编码', trigger: 'blur' } ],
+                groupName: [ { required: true, message: '请输入分组名称', trigger: 'blur' } ],
+                status: [ { required: true, message: '请选择状态', trigger: 'change' } ],
+                creator: [ { required: false, message: '请输入创建人', trigger: 'blur' } ]
+            }
+        });
+
+        const loadSysCategories = async () => {
+            sysCategoryLoading.value = true;
+            try {
+                const data = await request('/api/v1/system/get_all_categories');
+                sysCategories.value = Array.isArray(data) ? data : [];
+            } catch (e) {
+                sysCategories.value = [];
+            } finally {
+                sysCategoryLoading.value = false;
+            }
+        };
+        const showCreateSysCategoryDialog = () => {
+            sysCategoryDialog.visible = true;
+            sysCategoryDialog.isEdit = false;
+            sysCategoryDialog.form = {
+                id: null,
+                categoryCode: '',
+                categoryName: '',
+                categoryNameEn: '',
+                sortOrder: 1,
+                status: 'ENABLED',
+                creator: '管理员'
+            };
+        };
+        const editSysCategory = async (row) => {
+            try {
+                // 如果已经持有锁（已提交过草稿），直接打开弹窗
+                if (editedSysCategories.value.has(row.id)) {
+                    sysCategoryDialog.visible = true;
+                    sysCategoryDialog.isEdit = true;
+                    sysCategoryDialog.lockBizKey = row.id;
+                    sysCategoryDialog.sessionId = null;
+                    sysCategoryDialog.form = {
+                        id: row.id,
+                        categoryCode: row.categoryCode,
+                        categoryName: row.categoryName,
+                        categoryNameEn: row.categoryNameEn || '',
+                        sortOrder: row.sortOrder,
+                        status: row.status || 'ENABLED',
+                        creator: row.creator || '管理员'
+                    };
+                    return;
+                }
+                
+                // 获取编辑锁
+                setScopeId(null, 'SYSTEM_CATEGORY');
+                const res = await acquireEditLock(row.id, 30, 'SYSTEM_CATEGORY');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                sysCategoryDialog.visible = true;
+                sysCategoryDialog.isEdit = true;
+                sysCategoryDialog.lockBizKey = row.id;
+                sysCategoryDialog.sessionId = res.sessionId;
+                sysCategoryDialog.form = {
+                    id: row.id,
+                    categoryCode: row.categoryCode,
+                    categoryName: row.categoryName,
+                    categoryNameEn: row.categoryNameEn || '',
+                    sortOrder: row.sortOrder,
+                    status: row.status || 'ENABLED',
+                    creator: row.creator || '管理员'
+                };
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
+        };
+        const submitSysCategory = async () => {
+            try {
+                sysCategoryDialog.loading = true;
+                if (sysCategoryDialog.isEdit) {
+                    await request('/api/v1/system/update_category', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            categoryId: sysCategoryDialog.form.id,
+                            categoryCode: sysCategoryDialog.form.categoryCode,
+                            categoryName: sysCategoryDialog.form.categoryName,
+                            categoryNameEn: sysCategoryDialog.form.categoryNameEn,
+                            sortOrder: sysCategoryDialog.form.sortOrder,
+                            status: sysCategoryDialog.form.status
+                        })
+                    });
+                    ElMessage.success('更新成功');
+                    // 标记为已编辑，下次不释放锁
+                    if (sysCategoryDialog.lockBizKey) {
+                        editedSysCategories.value.add(sysCategoryDialog.lockBizKey);
+                    }
+                } else {
+                    await request('/api/v1/system/create_category', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            categoryCode: sysCategoryDialog.form.categoryCode,
+                            categoryName: sysCategoryDialog.form.categoryName,
+                            categoryNameEn: sysCategoryDialog.form.categoryNameEn,
+                            sortOrder: sysCategoryDialog.form.sortOrder,
+                            creator: sysCategoryDialog.form.creator
+                        })
+                    });
+                    ElMessage.success('创建成功');
+                }
+                // 提交成功后设置标志，关闭时不释放锁
+                sysCategoryKeepLockOnClose.value = true;
+                sysCategoryDialog.visible = false;
+                await loadSysCategories();
+                // 如果当前在系统分组页，刷新分组
+                if (selectedSysCategoryId.value) await loadSysGroupsByCategory(selectedSysCategoryId.value);
+            } catch (e) {
+                ElMessage.error(e?.message || '操作失败');
+            } finally {
+                sysCategoryDialog.loading = false;
+            }
+        };
+        const deleteSysCategory = async (row) => {
+            try {
+                // 如果已经持有锁，直接删除
+                if (!editedSysCategories.value.has(row.id)) {
+                    // 获取编辑锁
+                    setScopeId(null, 'SYSTEM_CATEGORY');
+                    const res = await acquireEditLock(row.id, 30, 'SYSTEM_CATEGORY');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                }
+                
+                await ElMessageBox.confirm(`确定删除大类 "${row.categoryName}" 吗？`, '删除确认', { type: 'warning' });
+                await request(`/api/v1/system/delete_category?categoryId=${row.id}`, { method: 'POST' });
+                ElMessage.success('删除成功');
+                // 删除成功后，从已编辑集合中移除
+                editedSysCategories.value.delete(row.id);
+                await loadSysCategories();
+                if (selectedSysCategoryId.value === row.id) {
+                    selectedSysCategoryId.value = null;
+                    sysGroups.value = [];
+                }
+            } catch (e) {
+                if (e !== 'cancel') ElMessage.error(e?.message || '删除失败');
+            }
+        };
+
+        const loadSysGroupsByCategory = async (categoryId) => {
+            if (!categoryId) { sysGroups.value = []; return; }
+            sysGroupLoading.value = true;
+            try {
+                const data = await request(`/api/v1/system/get_groups_by_category?categoryId=${categoryId}`);
+                sysGroups.value = Array.isArray(data) ? data : [];
+            } catch (e) {
+                sysGroups.value = [];
+            } finally {
+                sysGroupLoading.value = false;
+            }
+        };
+        const showCreateSysGroupDialog = () => {
+            if (!selectedSysCategoryId.value) {
+                ElMessage.warning('请先选择左侧系统大类');
+                return;
+            }
+            sysGroupDialog.visible = true;
+            sysGroupDialog.isEdit = false;
+            sysGroupDialog.form = {
+                id: null,
+                categoryId: selectedSysCategoryId.value,
+                groupCode: '',
+                groupName: '',
+                groupNameEn: '',
+                sortOrder: 1,
+                status: 'ENABLED',
+                creator: '管理员'
+            };
+        };
+        const editSysGroup = async (row) => {
+            try {
+                // 如果已经持有锁（已提交过草稿），直接打开弹窗
+                if (editedSysGroups.value.has(row.id)) {
+                    sysGroupDialog.visible = true;
+                    sysGroupDialog.isEdit = true;
+                    sysGroupDialog.lockBizKey = row.id;
+                    sysGroupDialog.sessionId = null;
+                    sysGroupDialog.form = {
+                        id: row.id,
+                        categoryId: row.categoryId,
+                        groupCode: row.groupCode,
+                        groupName: row.groupName,
+                        groupNameEn: row.groupNameEn || '',
+                        sortOrder: row.sortOrder,
+                        status: row.status || 'ENABLED',
+                        creator: row.creator || '管理员'
+                    };
+                    return;
+                }
+                
+                // 获取编辑锁
+                setScopeId(null, 'SYSTEM_GROUP');
+                const res = await acquireEditLock(row.id, 30, 'SYSTEM_GROUP');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                sysGroupDialog.visible = true;
+                sysGroupDialog.isEdit = true;
+                sysGroupDialog.lockBizKey = row.id;
+                sysGroupDialog.sessionId = res.sessionId;
+                sysGroupDialog.form = {
+                    id: row.id,
+                    categoryId: row.categoryId,
+                    groupCode: row.groupCode,
+                    groupName: row.groupName,
+                    groupNameEn: row.groupNameEn || '',
+                    sortOrder: row.sortOrder,
+                    status: row.status || 'ENABLED',
+                    creator: row.creator || '管理员'
+                };
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
+        };
+        const submitSysGroup = async () => {
+            try {
+                sysGroupDialog.loading = true;
+                if (sysGroupDialog.isEdit) {
+                    await request('/api/v1/system/update_group', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            groupId: sysGroupDialog.form.id,
+                            categoryId: sysGroupDialog.form.categoryId,
+                            groupCode: sysGroupDialog.form.groupCode,
+                            groupName: sysGroupDialog.form.groupName,
+                            groupNameEn: sysGroupDialog.form.groupNameEn,
+                            sortOrder: sysGroupDialog.form.sortOrder,
+                            status: sysGroupDialog.form.status
+                        })
+                    });
+                    ElMessage.success('更新成功');
+                    // 标记为已编辑，下次不释放锁
+                    if (sysGroupDialog.lockBizKey) {
+                        editedSysGroups.value.add(sysGroupDialog.lockBizKey);
+                    }
+                } else {
+                    await request('/api/v1/system/create_group', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            categoryId: sysGroupDialog.form.categoryId,
+                            groupCode: sysGroupDialog.form.groupCode,
+                            groupName: sysGroupDialog.form.groupName,
+                            groupNameEn: sysGroupDialog.form.groupNameEn,
+                            sortOrder: sysGroupDialog.form.sortOrder,
+                            creator: sysGroupDialog.form.creator
+                        })
+                    });
+                    ElMessage.success('创建成功');
+                }
+                // 提交成功后设置标志，关闭时不释放锁
+                sysGroupKeepLockOnClose.value = true;
+                sysGroupDialog.visible = false;
+                await loadSysGroupsByCategory(sysGroupDialog.form.categoryId);
+            } catch (e) {
+                ElMessage.error(e?.message || '操作失败');
+            } finally {
+                sysGroupDialog.loading = false;
+            }
+        };
+        const deleteSysGroup = async (row) => {
+            try {
+                // 如果已经持有锁，直接删除
+                if (!editedSysGroups.value.has(row.id)) {
+                    // 获取编辑锁
+                    setScopeId(null, 'SYSTEM_GROUP');
+                    const res = await acquireEditLock(row.id, 30, 'SYSTEM_GROUP');
+                    if (!res || !res.success) {
+                        ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                        return;
+                    }
+                }
+                
+                await ElMessageBox.confirm(`确定删除分组 "${row.groupName}" 吗？`, '删除确认', { type: 'warning' });
+                await request(`/api/v1/system/delete_group?groupId=${row.id}`, { method: 'POST' });
+                ElMessage.success('删除成功');
+                // 删除成功后，从已编辑集合中移除
+                editedSysGroups.value.delete(row.id);
+                await loadSysGroupsByCategory(row.categoryId);
+            } catch (e) {
+                if (e !== 'cancel') ElMessage.error(e?.message || '删除失败');
+            }
+        };
+
+        const getCategoryNameById = (cid) => {
+            const cat = (sysCategories.value || []).find(c => c.id === cid);
+            return cat ? cat.categoryName : '';
+        };
+
+        // ======== 车系/车型 ========
+        const carSeries = ref([]);
+        const seriesLoading = ref(false);
+        const carModels = ref([]);
+        const modelLoading = ref(false);
+        
+        // 记录已进入草稿锁定状态的车系ID（持久锁定，提交审核前不释放）
+        const permanentlyLockedCarSeries = new Set();
+        
+        // 记录已进入草稿锁定状态的车型ID（持久锁定，提交审核前不释放）
+        const permanentlyLockedCarModels = new Set();
+        
+        // 车系分页参数
+        const seriesPagination = reactive({
+            pageNo: 1,
+            pageSize: 10,
+            total: 0,
+            totalPages: 0
+        });
+        
+        // 车型分页参数
+        const modelPagination = reactive({
+            pageNo: 1,
+            pageSize: 10,
+            total: 0,
+            totalPages: 0
+        });
+        
+        // 车型查询条件
+        const modelQuery = reactive({
+            seriesId: null,
+            code: '',
+            nameKeyword: '',
+            descriptionKeyword: '',
+            brand: '',
+            powerType: '',
+            status: ''
+        });
+        
+        // 车型图标：根据 iconPath 生成下载地址（统一文件下载接口）
+        const getModelIconUrl = (iconPath) => {
+            if (!iconPath) return '';
+            const params = new URLSearchParams({ filePath: iconPath });
+            return `${API_BASE}/api/v1/file/download?${params.toString()}`;
+        };
+        
+        // 通用文件下载直链
+        const getFileDownloadUrl = (filePath) => {
+            if (!filePath) return '';
+            const params = new URLSearchParams({ filePath });
+            return `${API_BASE}/api/v1/file/download?${params.toString()}`;
+        };
+        
+        // 图标加载失败占位
+        const handleIconError = (e) => {
+            e.target.onerror = null;
+            e.target.style.background = '#f5f7fa';
+            e.target.style.border = '1px solid #ebeef5';
+            e.target.style.objectFit = 'contain';
+            e.target.alt = 'no image';
+            e.target.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="%23909399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+        };
+        const seriesDialog = reactive({
+            visible: false,
+            loading: false,
+            isEdit: false,
+            lockBizKey: null,  // 当前持有的锁对应的业务key
+            sessionId: null,   // 当前会话ID
+            form: {
+                seriesId: null,
+                seriesCode: '',
+                seriesName: '',
+                brand: '',
+                description: ''
+            },
+            rules: {
+                seriesCode: [ { required: true, message: '请输入车系编码', trigger: 'blur' } ],
+                seriesName: [ { required: true, message: '请输入车系名称', trigger: 'blur' } ],
+                brand: [ { required: true, message: '请输入品牌', trigger: 'blur' } ]
+            }
+        });
+        const modelDialog = reactive({
+            visible: false,
+            loading: false,
+            isEdit: false,
+            lockBizKey: null,  // 当前持有的锁对应的业务key
+            sessionId: null,   // 当前会话ID
+            form: {
+                modelId: null,
+                seriesId: null,
+                modelCode: '',
+                modelName: '',
+                powerType: '',
+                brand: '',
+                description: '',
+                bizId: '',
+                file: null
+            },
+            rules: {
+                seriesId: [ { required: true, message: '请选择车系', trigger: 'change' } ],
+                modelCode: [ { required: true, message: '请输入车型编码', trigger: 'blur' } ],
+                modelName: [ { required: true, message: '请输入车型名称', trigger: 'blur' } ],
+                powerType: [ { required: true, message: '请选择动力类型', trigger: 'change' } ],
+                brand: [ { required: true, message: '请输入品牌', trigger: 'blur' } ]
+            }
+        });
+        const seriesFormRef = ref(null);
+        const modelFormRef = ref(null);
+
+        const loadCarSeries = async (pageNo = 1, pageSize = 10) => {
+            seriesLoading.value = true;
+            try {
+                const result = await request('/api/v1/series/query_series_page', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        pageNo: pageNo,
+                        pageSize: pageSize
+                    })
+                });
+                carSeries.value = Array.isArray(result.series) ? result.series : [];
+                seriesPagination.pageNo = result.pageNo || 1;
+                seriesPagination.pageSize = result.pageSize || 10;
+                seriesPagination.total = result.total || 0;
+                seriesPagination.totalPages = result.totalPages || 0;
+            } catch (e) {
+                carSeries.value = [];
+            } finally {
+                seriesLoading.value = false;
+            }
+        };
+        
+        const loadCarModels = async (pageNo = 1, pageSize = 10) => {
+            // 如果没有选择车系，不加载车型
+            if (!modelQuery.seriesId) {
+                carModels.value = [];
+                modelPagination.pageNo = 1;
+                modelPagination.pageSize = pageSize;
+                modelPagination.total = 0;
+                modelPagination.totalPages = 0;
+                return;
+            }
+            
+            modelLoading.value = true;
+            try {
+                const result = await request('/api/v1/series/model/query_model_page', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        seriesId: modelQuery.seriesId,
+                        code: modelQuery.code || null,
+                        nameKeyword: modelQuery.nameKeyword || null,
+                        descriptionKeyword: modelQuery.descriptionKeyword || null,
+                        brand: modelQuery.brand || null,
+                        powerType: modelQuery.powerType || null,
+                        status: modelQuery.status || null,
+                        pageNo: pageNo,
+                        pageSize: pageSize
+                    })
+                });
+                carModels.value = Array.isArray(result.models) ? result.models : [];
+                modelPagination.pageNo = result.pageNo || 1;
+                modelPagination.pageSize = result.pageSize || 10;
+                modelPagination.total = result.total || 0;
+                modelPagination.totalPages = result.totalPages || 0;
+            } catch (e) {
+                carModels.value = [];
+                ElMessage.error(e?.message || '加载车型列表失败');
+            } finally {
+                modelLoading.value = false;
+            }
+        };
+        
+        const handleSeriesPageChange = (pageNo) => {
+            loadCarSeries(pageNo, seriesPagination.pageSize);
+        };
+        
+        const handleSeriesSizeChange = (pageSize) => {
+            seriesPagination.pageSize = pageSize;
+            loadCarSeries(1, pageSize);
+        };
+        
+        const handleModelPageChange = (pageNo) => {
+            loadCarModels(pageNo, modelPagination.pageSize);
+        };
+        
+        const handleModelSizeChange = (pageSize) => {
+            modelPagination.pageSize = pageSize;
+            loadCarModels(1, pageSize);
+        };
+        
+        // 车系选择变化时重新加载车型
+        const handleModelSeriesChange = () => {
+            loadCarModels(1, modelPagination.pageSize);
+        };
+        
+        // 车型搜索
+        const searchModels = () => {
+            loadCarModels(1, modelPagination.pageSize);
+        };
+        
+        // 重置车型搜索
+        const resetModelSearch = () => {
+            modelQuery.code = '';
+            modelQuery.nameKeyword = '';
+            modelQuery.descriptionKeyword = '';
+            modelQuery.brand = '';
+            modelQuery.powerType = '';
+            modelQuery.status = '';
+            if (modelQuery.seriesId) {
+                loadCarModels(1, modelPagination.pageSize);
+            }
+        };
+        
+        // 对话框关闭时释放锁
+        const onSeriesDialogClosed = async () => {
+            const bizKey = seriesDialog.lockBizKey;
+            
+            // 如果这条数据已经进入草稿锁定状态，不释放锁
+            if (bizKey && permanentlyLockedCarSeries.has(bizKey)) {
+                console.log(`车系[${bizKey}]已进入草稿锁定状态，不释放锁`);
+                seriesDialog.lockBizKey = null;
+                seriesDialog.sessionId = null;
+                return;
+            }
+            
+            // 否则正常释放锁（用户取消或未提交）
+            if (bizKey) {
+                console.log(`车系[${bizKey}]未提交，释放锁`);
+                await releaseEditLock(bizKey, 'CAR_SERIES');
+                seriesDialog.lockBizKey = null;
+                seriesDialog.sessionId = null;
+            }
+        };
+
+        // 对话框关闭时释放锁
+        const onModelDialogClosed = async () => {
+            const bizKey = modelDialog.lockBizKey;
+            
+            // 如果这条数据已经进入草稿锁定状态，不释放锁
+            if (bizKey && permanentlyLockedCarModels.has(bizKey)) {
+                console.log(`车型[${bizKey}]已进入草稿锁定状态，不释放锁`);
+                modelDialog.lockBizKey = null;
+                modelDialog.sessionId = null;
+                return;
+            }
+            
+            // 否则正常释放锁（用户取消或未提交）
+            if (bizKey) {
+                console.log(`车型[${bizKey}]未提交，释放锁`);
+                await releaseEditLock(bizKey, 'CAR_MODEL');
+                modelDialog.lockBizKey = null;
+                modelDialog.sessionId = null;
+            }
+        };
+
+        const showCreateSeriesDialog = () => {
+            seriesDialog.visible = true;
+            seriesDialog.loading = false;
+            seriesDialog.isEdit = false;
+            seriesDialog.lockBizKey = null;
+            seriesDialog.sessionId = null;
+            seriesDialog.form = {
+                seriesId: null,
+                seriesCode: '',
+                seriesName: '',
+                brand: '',
+                description: ''
+            };
+        };
+        
+        const showEditSeriesDialog = async (row) => {
+            try {
+                // 获取编辑锁
+                const res = await acquireEditLock(row.seriesId, 30, 'CAR_SERIES');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                // 设置scopeId（用于区分不同车系的草稿）
+                setScopeId(row.seriesId, 'CAR_SERIES');
+                
+                seriesDialog.visible = true;
+                seriesDialog.loading = false;
+                seriesDialog.isEdit = true;
+                seriesDialog.lockBizKey = row.seriesId;  // 记录锁对应的业务key
+                seriesDialog.sessionId = res.sessionId;  // 记录会话ID
+                seriesDialog.form = {
+                    seriesId: row.seriesId,
+                    seriesCode: row.seriesCode,
+                    seriesName: row.seriesName,
+                    brand: row.brand,
+                    description: row.description
+                };
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
+        };
+        
+        const showCreateModelDialog = async () => {
+            // 先确保车系列表已加载
+            if (!carSeries.value || carSeries.value.length === 0) await loadCarSeries();
+            modelDialog.visible = true;
+            modelDialog.loading = false;
+            modelDialog.isEdit = false;
+            modelDialog.lockBizKey = null;
+            modelDialog.sessionId = null;
+            modelDialog.form = {
+                modelId: null,
+                seriesId: null,
+                modelCode: '',
+                modelName: '',
+                powerType: '',
+                brand: '',
+                description: '',
+                bizId: generateUuidV4(),
+                file: null
+            };
+        };
+        
+        const showEditModelDialog = async (row) => {
+            try {
+                // 获取编辑锁
+                const res = await acquireEditLock(row.modelId, 30, 'CAR_MODEL');
+                if (!res || !res.success) {
+                    ElMessageBox.alert(`该记录正被 ${formatLockHolder(res)} 编辑，预计释放：${res?.expireTime || '-'}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                // 设置scopeId（格式：CAR_SERIES:{seriesId}:CAR_MODEL）
+                currentScopeId.value = `CAR_SERIES:${row.seriesId}:CAR_MODEL`;
+                
+                // 确保车系列表已加载
+                if (!carSeries.value || carSeries.value.length === 0) await loadCarSeries();
+                
+                modelDialog.visible = true;
+                modelDialog.loading = false;
+                modelDialog.isEdit = true;
+                modelDialog.lockBizKey = row.modelId;  // 记录锁对应的业务key
+                modelDialog.sessionId = res.sessionId;  // 记录会话ID
+                modelDialog.form = {
+                    modelId: row.modelId,
+                    seriesId: row.seriesId,
+                    modelCode: row.modelCode,
+                    modelName: row.modelName,
+                    powerType: row.powerTypeCode,
+                    brand: row.brand,
+                    description: row.description,
+                    bizId: generateUuidV4(), // 每次编辑都生成新的bizId用于文件上传任务追踪
+                    file: null
+                };
+            } catch (e) {
+                console.error('获取编辑锁失败:', e);
+                ElMessage.error(e?.message || '获取编辑锁失败');
+            }
+        };
+        const handleModelIconChange = (uploadFile) => {
+            try {
+                if (!uploadFile || !uploadFile.raw) {
+                    modelDialog.form.file = null;
+                    return;
+                }
+                modelDialog.form.file = uploadFile.raw;
+            } catch (e) {
+                console.error('选择图标文件失败', e);
+                ElMessage.error('选择图标文件失败');
+                modelDialog.form.file = null;
+            }
+        };
+
+        const submitSeries = async () => {
+            try {
+                if (seriesFormRef.value) await seriesFormRef.value.validate();
+                seriesDialog.loading = true;
+                
+                if (seriesDialog.isEdit) {
+                    // 更新车系
+                    await request('/api/v1/series/update_series', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            seriesId: seriesDialog.form.seriesId,
+                            seriesCode: seriesDialog.form.seriesCode,
+                            seriesName: seriesDialog.form.seriesName,
+                            brand: seriesDialog.form.brand,
+                            description: seriesDialog.form.description
+                        })
+                    });
+                    ElMessage.success('更新车系成功');
+                    // 编辑模式：记录到持久锁定集合，后续不再释放锁
+                    const bizKey = seriesDialog.form.seriesId;
+                    permanentlyLockedCarSeries.add(bizKey);
+                    console.log(`车系[${bizKey}]进入草稿锁定状态，后续不再释放锁`);
+                    seriesDialog.lockBizKey = null;
+                    seriesDialog.sessionId = null;
+                } else {
+                    // 创建车系
+                    await request('/api/v1/series/create_series', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            seriesCode: seriesDialog.form.seriesCode,
+                            seriesName: seriesDialog.form.seriesName,
+                            brand: seriesDialog.form.brand,
+                            description: seriesDialog.form.description
+                        })
+                    });
+                    ElMessage.success('创建车系成功');
+                }
+                
+                seriesDialog.visible = false;
+                await loadCarSeries(seriesPagination.pageNo, seriesPagination.pageSize);
+            } catch (e) {
+                if (e !== 'cancel') ElMessage.error(e?.message || (seriesDialog.isEdit ? '更新车系失败' : '创建车系失败'));
+            } finally {
+                seriesDialog.loading = false;
+            }
+        };
+        
+        const submitModel = async () => {
+            try {
+                if (modelFormRef.value) await modelFormRef.value.validate();
+                
+                if (modelDialog.isEdit) {
+                    // 更新车型 - 使用FormData支持文件上传
+                    modelDialog.loading = true;
+                    const fd = new FormData();
+                    fd.append('bizId', modelDialog.form.bizId);
+                    fd.append('modelId', modelDialog.form.modelId);
+                    fd.append('modelCode', modelDialog.form.modelCode);
+                    fd.append('modelName', modelDialog.form.modelName);
+                    fd.append('powerType', modelDialog.form.powerType);
+                    fd.append('description', modelDialog.form.description || '');
+                    // 如果用户选择了新图标文件，添加到FormData
+                    if (modelDialog.form.file) {
+                        fd.append('iconFile', modelDialog.form.file);
+                    }
+                    
+                    await request('/api/v1/series/update_model', {
+                        method: 'POST',
+                        body: fd,
+                        isFormData: true
+                    });
+                    ElMessage.success(modelDialog.form.file ? '更新车型及图标成功' : '更新车型成功');
+                    
+                    // 编辑模式：记录到持久锁定集合，后续不再释放锁
+                    const bizKey = modelDialog.form.modelId;
+                    permanentlyLockedCarModels.add(bizKey);
+                    console.log(`车型[${bizKey}]进入草稿锁定状态，后续不再释放锁`);
+                    modelDialog.lockBizKey = null;
+                    modelDialog.sessionId = null;
+                } else {
+                    // 创建车型
+                    if (!modelDialog.form.file) {
+                        ElMessage.error('请先选择车型图标文件');
+                        return;
+                    }
+                    // 设置scopeId（格式：CAR_SERIES:{seriesId}:CAR_MODEL）
+                    currentScopeId.value = `CAR_SERIES:${modelDialog.form.seriesId}:CAR_MODEL`;
+                    
+                    modelDialog.loading = true;
+                    const fd = new FormData();
+                    fd.append('bizId', modelDialog.form.bizId);
+                    fd.append('seriesId', modelDialog.form.seriesId);
+                    fd.append('modelCode', modelDialog.form.modelCode);
+                    fd.append('modelName', modelDialog.form.modelName);
+                    fd.append('powerType', modelDialog.form.powerType);
+                    fd.append('brand', modelDialog.form.brand);
+                    fd.append('description', modelDialog.form.description || '');
+                    fd.append('file', modelDialog.form.file);
+                    await request('/api/v1/series/create_model', {
+                        method: 'POST',
+                        body: fd,
+                        isFormData: true
+                    });
+                    ElMessage.success('创建车型成功');
+                }
+                
+                modelDialog.visible = false;
+                await loadCarModels(modelPagination.pageNo, modelPagination.pageSize);
+            } catch (e) {
+                if (e !== 'cancel') ElMessage.error(e?.message || (modelDialog.isEdit ? '更新车型失败' : '创建车型失败'));
+            } finally {
+                modelDialog.loading = false;
+            }
+        };
+        
+        const deleteSeries = async (row) => {
+            try {
+                // 先获取编辑锁
+                const lockResult = await acquireEditLock(row.seriesId, 30, 'CAR_SERIES');
+                if (!lockResult || !lockResult.success) {
+                    const lockHolder = lockResult?.lockedHolderDisplayName || lockResult?.lockHolder || '其他用户';
+                    const expireTime = lockResult?.expireTime || '-';
+                    ElMessageBox.alert(`该记录正被 ${lockHolder} 编辑，预计释放：${expireTime}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                await ElMessageBox.confirm(`确定删除车系 "${row.seriesName}" 吗？`, '删除确认', { type: 'warning' });
+                await request(`/api/v1/series/delete_series?seriesId=${row.seriesId}`, { method: 'POST' });
+                
+                // 删除成功，记录到持久锁定集合，不释放锁（数据进入草稿状态）
+                permanentlyLockedCarSeries.add(row.seriesId);
+                console.log(`车系[${row.seriesId}]删除成功，进入草稿锁定状态`);
+                ElMessage.success('删除成功，数据已保存为草稿，提交审核前将保持锁定');
+                await loadCarSeries(seriesPagination.pageNo, seriesPagination.pageSize);
+            } catch (e) {
+                // 操作失败或取消，检查是否需要释放锁
+                // 如果这条数据已经在草稿锁定状态，不释放锁
+                if (!permanentlyLockedCarSeries.has(row.seriesId)) {
+                    if (e !== 'cancel') {
+                        ElMessage.error(e?.message || '删除车系失败');
+                    }
+                    try {
+                        await releaseEditLock(row.seriesId, 'CAR_SERIES');
+                        console.log(`车系[${row.seriesId}]操作取消/失败，释放锁`);
+                    } catch (err) {
+                        console.error('释放锁失败:', err);
+                    }
+                }
+            }
+        };
+        
+        const deleteModel = async (row) => {
+            try {
+                // 先获取编辑锁
+                const lockResult = await acquireEditLock(row.modelId, 30, 'CAR_MODEL');
+                if (!lockResult || !lockResult.success) {
+                    const lockHolder = lockResult?.lockedHolderDisplayName || lockResult?.lockHolder || '其他用户';
+                    const expireTime = lockResult?.expireTime || '-';
+                    ElMessageBox.alert(`该记录正被 ${lockHolder} 编辑，预计释放：${expireTime}。`, '占用中', { type: 'info' });
+                    return;
+                }
+                
+                await ElMessageBox.confirm(`确定删除车型 "${row.modelName}" 吗？`, '删除确认', { type: 'warning' });
+                await request(`/api/v1/series/model/delete_model?modelId=${row.modelId}`, { method: 'POST' });
+                
+                // 删除成功，记录到持久锁定集合，不释放锁（数据进入草稿状态）
+                permanentlyLockedCarModels.add(row.modelId);
+                console.log(`车型[${row.modelId}]删除成功，进入草稿锁定状态`);
+                ElMessage.success('删除成功，数据已保存为草稿，提交审核前将保持锁定');
+                await loadCarModels(modelPagination.pageNo, modelPagination.pageSize);
+            } catch (e) {
+                // 操作失败或取消，检查是否需要释放锁
+                // 如果这条数据已经在草稿锁定状态，不释放锁
+                if (!permanentlyLockedCarModels.has(row.modelId)) {
+                    if (e !== 'cancel') {
+                        ElMessage.error(e?.message || '删除车型失败');
+                    }
+                    try {
+                        await releaseEditLock(row.modelId, 'CAR_MODEL');
+                        console.log(`车型[${row.modelId}]操作取消/失败，释放锁`);
+                    } catch (err) {
+                        console.error('释放锁失败:', err);
+                    }
+                }
+            }
+        };
+
+        const downloadExplodedViewFile = async () => {
+            try {
+                const path = usageDetailDialog.explodedViewImg || usageDetailDialog.downloadUrl;
+                if (!path) {
+                    ElMessage.warning('暂无爆炸图可下载');
+                    return;
+                }
+                
+                ElMessage.info('正在下载爆炸图...');
+                
+                const url = getFileDownloadUrl(path);
+                const res = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/octet-stream',
+                        'x-user-name': (() => { const u = (currentUser.value || '').trim(); if (!u) { window.location.href = 'login.html'; throw new Error('未登录，请先登录'); } return u; })(),
+                        ...(() => { const sid = (currentSessionId.value || (() => { try { return localStorage.getItem('sessionId'); } catch { return null; } })()); return sid ? { 'x-session-id': String(sid) } : {}; })()
+                    }
+                });
+                
+                if (!res.ok) throw new Error(`下载失败: ${res.status}`);
+                
+                const blob = await res.blob();
+                const contentDisposition = res.headers.get('Content-Disposition');
+                let filename = 'exploded-view.png';
+                
+                // 尝试从响应头获取文件名
+                if (contentDisposition) {
+                    const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+                    if (filenameMatch && filenameMatch[1]) {
+                        filename = filenameMatch[1].replace(/['"]/g, '');
+                    }
+                } else {
+                    // 从路径中提取文件名
+                    const pathParts = path.split('/');
+                    if (pathParts.length > 0) {
+                        filename = pathParts[pathParts.length - 1];
+                    }
+                }
+                
+                const a = document.createElement('a');
+                const objectUrl = window.URL.createObjectURL(blob);
+                a.href = objectUrl;
+                a.download = filename;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(objectUrl);
+                document.body.removeChild(a);
+                
+                ElMessage.success('下载成功');
+                console.log('下载爆炸图:', path, '文件名:', filename);
+            } catch (e) {
+                console.error('下载爆炸图失败:', e);
+                ElMessage.error(e.message || '下载失败');
+            }
+        };
+
         return {
             // 响应式数据
             activeMenu,
             currentUser,
+            currentSessionId,
+            currentScopeId,
+            apiBaseUrl,
+            uploadHeaders,
+            selectedGroupNode,
+            selectedGroupUsages,
+            selectedGroupUsagesLoading,
+            mainKeepLockOnClose,
+            subKeepLockOnClose,
+            categoryKeepLockOnClose,
+            itemKeepLockOnClose,
+            editedCategories,
+            editedItems,
             stats,
             categories,
             categoryLoading,
@@ -4310,6 +7883,7 @@ const viewPartDetail = async (part) => {
             availableInstances,
             templateDialog,
             templateNodeDialog,
+            templateNodeEditDialog,
             templateDetailDialog,
             instanceDialog,
             instanceDetailDialog,
@@ -4326,6 +7900,8 @@ const viewPartDetail = async (part) => {
             getNodeTypeColor,
             formatDateTime,
             formatStatus,
+            statusTagType,
+            fileStatusTagType,
             getIdPlaceholder,
 
             // 方法
@@ -4341,6 +7917,9 @@ const viewPartDetail = async (part) => {
             deleteCategory,
             selectCategory,
             loadConfigItems,
+            getModelIconUrl,
+            getFileDownloadUrl,
+            handleIconError,
             showCreateItemDialog,
             editItem,
             submitItem,
@@ -4355,6 +7934,7 @@ const viewPartDetail = async (part) => {
             usageDialog,
             usageDetailDialog,
             imageDialog,
+            onUsageDetailTabClick,
             queryUsages,
             clearUsageQuery,
             showCreateUsageDialog,
@@ -4372,6 +7952,22 @@ const viewPartDetail = async (part) => {
             getConfigItemName,
             viewCombinationDetails,
             deleteCombination,
+            downloadExplodedViewFile,
+            editCurrentUsage,
+            // 实例树快捷操作
+            selectedCategoryNode,
+            showAddGroupUnderSelectedCategory,
+            onSelectCategoryForInstanceNode,
+            onSelectGroupForInstanceNode,
+            // 详情-新增配置组合
+            combinationCreateDialog,
+            showCreateCombinationDialog,
+            submitCreateCombination,
+            // 详情-编辑配置组合
+            combinationEditDialog,
+            showEditCombinationDialog,
+            submitEditCombination,
+            reloadUsageDetailIfOpen,
             
             // 用法备件关联方法
             relatedPartsLoading,
@@ -4393,12 +7989,26 @@ const viewPartDetail = async (part) => {
             copyTemplate,
             toggleTemplateStatus,
             viewTemplateDetail,
+            deleteTemplate,
             submitTemplate,
+            onTemplateDialogClosed,
             addTemplateNode,
             addChildTemplateNode,
             editTemplateNode,
-            deleteTemplateNode,
+            deleteTemplateNodeFromForm,
             submitTemplateNode,
+            // 模板节点草稿操作方法
+            editTemplateNodeDraft,
+            submitTemplateNodeEdit,
+            moveTemplateNode,
+            deleteTemplateNode,
+            toggleTemplateNodeStatus,
+            refreshTemplateDetail,
+            onTemplateNodeEditDialogClosed,
+            selectedTemplateNode,
+            templateViewMode,
+            handleTemplateNodeClick,
+            addTemplateGroupNode,
             expandAllTemplateNodes,
             collapseAllTemplateNodes,
             allowTemplateDrop,
@@ -4426,6 +8036,9 @@ const viewPartDetail = async (part) => {
             handleTemplateNodeContextMenu,
             handleInstanceNodeContextMenu,
             handleInstanceNodeClick,
+            onInstanceTreeNodeClick,
+            showCreateUsageFromGroup,
+            loadUsagesForGroup,
             addChildNode,
             editCurrentNode,
             deleteCurrentNode,
@@ -4438,6 +8051,9 @@ const viewPartDetail = async (part) => {
             showAddNodeDialog,
             submitNode,
             getAllTreeNodes,
+            getCategoryNameById,
+            onSelectCategoryForNode,
+            onSelectGroupForNode,
             moveNodeToServer,
             refreshTreeData,
 
@@ -4489,15 +8105,20 @@ const viewPartDetail = async (part) => {
             expandedWorkHours,
             subWorkHours,
             subWorkHourLoading,
+            workHourPager,
             mainWorkHourDialog,
             subWorkHourDialog,
             workHourDetailDialog,
+            workHourCompareDialog,
             batchUploadSubDialog,
             batchUploadResultDialog,
             uploadWorkHourTemplateDialog,
             refreshWorkHours,
             searchWorkHours,
             clearWorkHourSearch,
+            goToWorkHoursForUsage,
+            enterPartFromModel,
+            enterWorkhourFromModel,
             handleWorkHourExpand,
             loadSubWorkHours,
             showCreateMainWorkHourDialog,
@@ -4506,6 +8127,7 @@ const viewPartDetail = async (part) => {
             submitSubWorkHour,
             editWorkHour,
             viewWorkHourDetail,
+            compareDraftWithOriginal,
             toggleWorkHourStatus,
             deleteWorkHour,
             showBatchUploadSubWorkHoursDialog,
@@ -4514,7 +8136,116 @@ const viewPartDetail = async (part) => {
             downloadWorkHourTemplate,
             showUploadWorkHourTemplateDialog,
             handleWorkHourTemplateFileChange,
-            submitUploadWorkHourTemplate
+            submitUploadWorkHourTemplate,
+            acquireEditLock,
+            releaseEditLock,
+            setScopeId,
+            onMainDialogClosed,
+            onSubDialogClosed,
+            onCategoryDialogClosed,
+            onPartDialogClosed,
+            onItemDialogClosed,
+            onSysCategoryDialogClosed,
+            onSysGroupDialogClosed,
+            setCurrentUsername,
+            promptSwitchUser,
+            draftDialog,
+            openDraftDialog,
+            handleDeleteDraft,
+            handleDraftPageChange,
+            handleDraftSizeChange,
+            handleDraftTabChange,
+
+            // 工时模板管理
+            workHourFormats,
+            workHourFormatLoading,
+            workHourFormatSearch,
+            workHourFormatPagination,
+            workHourFormatDialog,
+            workHourFormatBatchResultDialog,
+            workHourFormatDraftDialog,
+            workHourFormatCompareDialog,
+            refreshWorkHourFormats,
+            searchWorkHourFormats,
+            clearWorkHourFormatSearch,
+            handleWorkHourFormatPageChange,
+            handleWorkHourFormatSizeChange,
+            showCreateWorkHourFormatDialog,
+            showEditWorkHourFormatDialog,
+            onWorkHourFormatDialogClosed,
+            submitWorkHourFormat,
+            enableWorkHourFormat,
+            disableWorkHourFormat,
+            deleteWorkHourFormat,
+            getWorkHourFormatRowClassName,
+            downloadWorkHourFormatTemplate,
+            handleWorkHourFormatBatchUploadSuccess,
+            handleWorkHourFormatBatchUploadError,
+            handleWorkHourFormatTemplateUploadSuccess,
+            handleWorkHourFormatTemplateUploadError,
+            openWorkHourFormatDraftDialog,
+            handleDeleteWorkHourFormatDraft,
+            compareWorkHourFormatDraftWithOriginal,
+            handleWorkHourFormatDraftPageChange,
+            handleWorkHourFormatDraftSizeChange,
+            handleWorkHourFormatDraftTabChange,
+
+            // 系统大类/分组管理
+            sysCategories,
+            sysCategoryLoading,
+            sysCategoryDialog,
+            sysGroups,
+            sysGroupLoading,
+            selectedSysCategoryId,
+            sysGroupDialog,
+            loadSysCategories,
+            showCreateSysCategoryDialog,
+            editSysCategory,
+            submitSysCategory,
+            deleteSysCategory,
+            loadSysGroupsByCategory,
+            showCreateSysGroupDialog,
+            editSysGroup,
+            submitSysGroup,
+            deleteSysGroup,
+            submitTemplateNode,
+
+            // 车系/车型
+            carSeries,
+            seriesLoading,
+            carModels,
+            modelLoading,
+            seriesDialog,
+            modelDialog,
+            seriesFormRef,
+            modelFormRef,
+            loadCarSeries,
+            loadCarModels,
+            showCreateSeriesDialog,
+            onSeriesDialogClosed,
+            showEditSeriesDialog,
+            showCreateModelDialog,
+            onModelDialogClosed,
+            showEditModelDialog,
+            submitSeries,
+            submitModel,
+            deleteSeries,
+            deleteModel,
+            handleModelIconChange,
+            handleSeriesPageChange,
+            handleSeriesSizeChange,
+            handleModelPageChange,
+            handleModelSizeChange,
+            handleModelSeriesChange,
+            searchModels,
+            resetModelSearch,
+            seriesPagination,
+            modelPagination,
+            modelQuery,
+            getModelIconUrl,
+            handleIconError,
+
+            selectedGroupUsagesDialogVisible
         };
     }
 });

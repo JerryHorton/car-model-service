@@ -33,6 +33,13 @@ public interface IRedisService {
      */
     <T> void setValue(String key, T value, long expired, TimeUnit timeUnit);
 
+    /**
+     * 设置指定 key 的值，若不存在则设置
+     *
+     * @param key     键
+     * @param value   值
+     * @param expired 过期时间
+     */
     <T> void setValueIfAbsent(String key, T value, long expired, TimeUnit timeUtil);
 
     /**
@@ -283,14 +290,16 @@ public interface IRedisService {
 
     /**
      * 执行管道操作
+     *
      * @param consumer 管道操作消费者
      */
     void executePipelined(Consumer<RBatch> consumer);
 
     /**
      * 执行管道操作并返回结果
+     *
      * @param consumer 管道操作消费者
-     * @param <T> 返回类型
+     * @param <T>      返回类型
      * @return 执行结果
      */
     <T> T executePipelined(Function<RBatch, T> consumer);

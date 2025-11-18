@@ -4,7 +4,7 @@ import cn.cug.sxy.domain.structure.adapter.repository.IInstanceNodeRepository;
 import cn.cug.sxy.domain.structure.model.entity.StructureInstanceNodeEntity;
 import cn.cug.sxy.domain.structure.model.valobj.*;
 import cn.cug.sxy.domain.usage.model.valobj.UsageId;
-import cn.cug.sxy.infrastructure.converter.InstanceStructureNodeConverter;
+import cn.cug.sxy.infrastructure.dao.converter.InstanceStructureNodeConverter;
 import cn.cug.sxy.infrastructure.dao.IInstanceStructureNodeDao;
 import cn.cug.sxy.infrastructure.dao.po.InstanceStructureNodePO;
 import cn.cug.sxy.infrastructure.redis.IRedisService;

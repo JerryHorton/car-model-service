@@ -4,7 +4,7 @@ import cn.cug.sxy.domain.system.model.entity.SystemGroupEntity;
 import cn.cug.sxy.domain.system.model.valobj.CategoryId;
 import cn.cug.sxy.domain.system.model.valobj.GroupCode;
 import cn.cug.sxy.domain.system.model.valobj.GroupId;
-import cn.cug.sxy.domain.system.model.valobj.GroupStatus;
+import cn.cug.sxy.types.enums.Status;
 
 import java.util.List;
 
@@ -51,7 +51,7 @@ public interface ISystemGroupService {
      * @param status    状态
      * @return 更新结果
      */
-    boolean updateStatus(GroupCode groupCode, GroupStatus status);
+    boolean updateStatus(GroupCode groupCode, Status status);
 
     /**
      * 根据分组编码查询系统分组
@@ -82,7 +82,7 @@ public interface ISystemGroupService {
      * @param status 状态
      * @return 系统分组实体列表
      */
-    List<SystemGroupEntity> findByStatus(GroupStatus status);
+    List<SystemGroupEntity> findByStatus(Status status);
 
     /**
      * 根据名称模糊查询系统分组
@@ -131,5 +131,71 @@ public interface ISystemGroupService {
      * @return 删除结果
      */
     boolean logicalDeleteGroupsByCategoryId(CategoryId categoryId);
+
+    /**
+     * 创建系统分组草稿
+     *
+     * @param categoryId  大类ID
+     * @param groupCode   分组编码
+     * @param groupName   分组名称
+     * @param groupNameEn 分组英文名称
+     * @param sortOrder   排序顺序
+     * @param creator     创建人
+     * @param sessionId   会话ID
+     * @param scopeId     作用域ID
+     * @return 系统分组实体
+     */
+    SystemGroupEntity createGroupDraft(CategoryId categoryId, GroupCode groupCode, String groupName, String groupNameEn, Integer sortOrder, String creator, Long sessionId, String scopeId);
+
+    /**
+     * 更新系统分组（草稿状态）
+     *
+     * @param groupId     分组ID
+     * @param categoryId  大类ID
+     * @param groupCode   分组编码
+     * @param groupName   分组名称
+     * @param groupNameEn 分组英文名称
+     * @param sortOrder   排序顺序
+     * @param sessionId   会话ID
+     * @param scopeId     作用域ID
+     * @return 更新后的系统分组实体
+     */
+    SystemGroupEntity updateGroupWithDraft(GroupId groupId, CategoryId categoryId, GroupCode groupCode, String groupName, String groupNameEn, Integer sortOrder, Long sessionId, String scopeId);
+
+    /**
+     * 删除系统分组（草稿状态）
+     *
+     * @param groupId   分组ID
+     * @param sessionId 会话ID
+     * @param scopeId   作用域ID
+     * @return 是否删除成功
+     */
+    boolean deleteGroupWithDraft(GroupId groupId, Long sessionId, String scopeId);
+
+    /**
+     * 原子地占用系统分组编辑锁
+     *
+     * @param groupId 分组ID
+     * @param editor  编辑人
+     * @return 是否成功占用
+     */
+    boolean occupyAtomic(GroupId groupId, String editor);
+
+    /**
+     * 清除系统分组编辑人
+     *
+     * @param groupId 分组ID
+     * @param editor  编辑人
+     * @return 更新的记录数
+     */
+    int clearEditor(Long groupId, String editor);
+
+    /**
+     * 根据ID查询系统分组
+     *
+     * @param groupId 分组ID
+     * @return 系统分组实体，如果不存在则返回空
+     */
+    SystemGroupEntity findById(GroupId groupId);
 
 }

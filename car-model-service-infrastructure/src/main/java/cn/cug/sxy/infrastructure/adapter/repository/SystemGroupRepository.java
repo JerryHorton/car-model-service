@@ -5,16 +5,18 @@ import cn.cug.sxy.domain.system.model.entity.SystemGroupEntity;
 import cn.cug.sxy.domain.system.model.valobj.CategoryId;
 import cn.cug.sxy.domain.system.model.valobj.GroupCode;
 import cn.cug.sxy.domain.system.model.valobj.GroupId;
-import cn.cug.sxy.infrastructure.converter.SystemGroupConverter;
+import cn.cug.sxy.infrastructure.dao.converter.SystemGroupConverter;
 import cn.cug.sxy.infrastructure.dao.ISystemGroupDao;
 import cn.cug.sxy.infrastructure.dao.po.SystemGroupPO;
 import cn.cug.sxy.infrastructure.redis.IRedisService;
 import cn.cug.sxy.types.common.Constants;
+import org.redisson.api.RLock;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @version 1.0
@@ -38,7 +40,9 @@ public class SystemGroupRepository extends AbstractRepository implements ISystem
 
     @Override
     public void save(SystemGroupEntity systemGroupEntity) {
-        systemGroupDao.insert(SystemGroupConverter.toPO(systemGroupEntity));
+        SystemGroupPO groupPO = SystemGroupConverter.toPO(systemGroupEntity);
+        systemGroupDao.insert(groupPO);
+        systemGroupEntity.setGroupId(new GroupId(groupPO.getId()));
     }
 
     @Override
@@ -129,7 +133,6 @@ public class SystemGroupRepository extends AbstractRepository implements ISystem
         if (groupId == null) {
             return 0;
         }
-
         // 先获取分组信息，用于清除相关缓存
         SystemGroupPO groupPO = systemGroupDao.selectById(groupId.getId());
         if (groupPO != null) {
@@ -193,6 +196,45 @@ public class SystemGroupRepository extends AbstractRepository implements ISystem
         redisService.remove(Constants.RedisKey.SYS_GROUP_ALL_KEY);
         // 执行逻辑删除
         return systemGroupDao.logicalDeleteByCategoryId(categoryId.getId());
+    }
+
+    @Override
+    public boolean occupyAtomic(GroupId groupId, String editor) {
+        String lockKey = Constants.RedisKey.EDIT_SYSTEM_GROUP_LOCK_KEY + groupId.getId();
+        RLock lock = redisService.getLock(lockKey);
+        try {
+            // 尝试获取锁，超时时间为3秒
+            boolean isLocked = lock.tryLock(3, 3, TimeUnit.SECONDS);
+            if (isLocked) {
+                SystemGroupPO groupPO = systemGroupDao.selectById(groupId.getId());
+                if (groupPO == null) {
+                    return false;
+                }
+                SystemGroupEntity groupEntity = SystemGroupConverter.toEntity(groupPO);
+                if (groupEntity.getCurrentEditor() != null && !editor.equals(groupEntity.getCurrentEditor())) {
+                    return false;
+                }
+                // 未被占用或已被当前编辑人占用
+                return editor.equals(groupEntity.getCurrentEditor()) || updateCurrentEditor(groupId, editor) != 0;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (lock.isLocked() && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+
+        return false;
+    }
+
+    @Override
+    public int clearEditor(Long groupId, String editor) {
+        return systemGroupDao.removeEditor(groupId, editor);
+    }
+
+    private int updateCurrentEditor(GroupId groupId, String editor) {
+        return systemGroupDao.updateCurrentEditor(groupId.getId(), editor);
     }
 
 }

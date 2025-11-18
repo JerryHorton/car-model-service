@@ -2,12 +2,7 @@ package cn.cug.sxy.domain.series.service;
 
 import cn.cug.sxy.domain.series.adapter.repository.ICarModelRepository;
 import cn.cug.sxy.domain.series.model.entity.CarModelEntity;
-import cn.cug.sxy.domain.series.model.valobj.ModelCode;
-import cn.cug.sxy.domain.series.model.valobj.ModelId;
-import cn.cug.sxy.domain.series.model.valobj.ModelStatus;
-import cn.cug.sxy.domain.series.model.valobj.PowerType;
-import cn.cug.sxy.domain.series.model.valobj.Brand;
-import cn.cug.sxy.domain.series.model.valobj.SeriesId;
+import cn.cug.sxy.domain.series.model.valobj.*;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -32,46 +27,17 @@ public class CarModelQueryService implements ICarModelQueryService {
     @Override
     public CarModelEntity getById(ModelId modelId) {
         Optional<CarModelEntity> carModelEntityOpt = carModelRepository.findById(modelId);
-        if (!carModelEntityOpt.isPresent()) {
-            return null;
-        }
-
-        return carModelEntityOpt.get();
+        return carModelEntityOpt.orElse(null);
     }
 
     @Override
-    public CarModelEntity getByCode(ModelCode modelCode) {
-        Optional<CarModelEntity> carModelEntityOpt = carModelRepository.findByCode(modelCode);
-        if (!carModelEntityOpt.isPresent()) {
-            return null;
-        }
-
-        return carModelEntityOpt.get();
-    }
-
-    @Override
-    public List<CarModelEntity> getByBrand(Brand brand) {
-        return carModelRepository.findByBrand(brand);
-    }
-
-    @Override
-    public List<CarModelEntity> getByPowerType(PowerType powerType) {
-        return carModelRepository.findByPowerType(powerType);
-    }
-
-    @Override
-    public List<CarModelEntity> getByStatus(ModelStatus status) {
-        return carModelRepository.findByStatus(status);
+    public CarModelPage queryPage(SeriesId seriesId, String code, String nameKeyword, String descriptionKeyword, String brand, String powerType, String status, int pageNo, int pageSize) {
+        return carModelRepository.queryPage(seriesId, code, nameKeyword, descriptionKeyword, brand, powerType, status, pageNo, pageSize);
     }
 
     @Override
     public List<CarModelEntity> getBySeriesId(SeriesId seriesId) {
         return carModelRepository.findBySeriesId(seriesId);
-    }
-
-    @Override
-    public List<CarModelEntity> getByModelNameLike(String modelName) {
-        return carModelRepository.findByModelNameLike(modelName);
     }
 
     @Override
