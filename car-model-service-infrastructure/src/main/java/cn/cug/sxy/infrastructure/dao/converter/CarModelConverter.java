@@ -47,6 +47,8 @@ public class CarModelConverter {
                 .creator(po.getCreator())
                 .currentEditor(po.getCurrentEditor())
                 .editStatus(po.getEditStatus())
+                .createdTime(po.getCreatedTime())
+                .updatedTime(po.getUpdatedTime())
                 .build();
     }
 
@@ -73,6 +75,8 @@ public class CarModelConverter {
         po.setCreator(entity.getCreator());
         po.setCurrentEditor(entity.getCurrentEditor());
         po.setEditStatus(entity.getEditStatus());
+        po.setCreatedTime(entity.getCreatedTime());
+        po.setUpdatedTime(entity.getUpdatedTime());
 
         return po;
     }

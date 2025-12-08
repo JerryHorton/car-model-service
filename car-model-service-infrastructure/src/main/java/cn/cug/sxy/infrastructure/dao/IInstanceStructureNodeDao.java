@@ -152,7 +152,7 @@ public interface IInstanceStructureNodeDao {
     InstanceStructureNodePO selectByUsageId(Long usageId);
 
     /**
-     * 删除节点
+     * 逻辑删除节点（更新状态为DELETED）
      *
      * @param id 节点ID
      * @return 影响的行数
@@ -160,7 +160,7 @@ public interface IInstanceStructureNodeDao {
     int deleteById(Long id);
 
     /**
-     * 根据实例ID删除所有节点
+     * 根据实例ID逻辑删除所有节点（更新状态为DELETED）
      *
      * @param instanceId 实例ID
      * @return 影响的行数
@@ -168,7 +168,15 @@ public interface IInstanceStructureNodeDao {
     int deleteByInstanceId(Long instanceId);
 
     /**
-     * 根据节点路径前缀删除节点
+     * 根据实例ID恢复所有节点（将DELETED状态恢复为ENABLED）
+     *
+     * @param instanceId 实例ID
+     * @return 影响的行数
+     */
+    int restoreByInstanceId(Long instanceId);
+
+    /**
+     * 根据节点路径前缀逻辑删除节点（更新状态为DELETED）
      *
      * @param nodePath 节点路径前缀
      * @return 影响的行数
@@ -176,12 +184,28 @@ public interface IInstanceStructureNodeDao {
     int deleteByNodePathStartWith(String nodePath);
 
     /**
-     * 根据用法ID删除节点
+     * 根据用法ID逻辑删除节点（更新状态为DELETED）
      *
      * @param usageId 用法ID
      * @return 影响的行数
      */
     int deleteByUsageId(Long usageId);
+
+    /**
+     * 物理删除节点（仅用于DRAFT版本的实例）
+     *
+     * @param id 节点ID
+     * @return 影响的行数
+     */
+    int physicalDeleteById(Long id);
+
+    /**
+     * 根据节点路径前缀物理删除节点（仅用于DRAFT版本的实例）
+     *
+     * @param nodePath 节点路径前缀
+     * @return 影响的行数
+     */
+    int physicalDeleteByNodePathStartWith(String nodePath);
 
     /**
      * 查询节点的子节点数量

@@ -62,7 +62,7 @@ public class ToVOConverter {
      */
     public CarSeriesVO convertToCarSeriesVO(CarSeriesEntity entity) {
         return CarSeriesVO.builder()
-                .seriesId(entity.getId().getId())
+                .seriesId(entity.getId() == null ? null : entity.getId().getId())
                 .seriesCode(entity.getSeriesCode().getCode())
                 .brand(entity.getBrand().getName())
                 .seriesName(entity.getSeriesName())

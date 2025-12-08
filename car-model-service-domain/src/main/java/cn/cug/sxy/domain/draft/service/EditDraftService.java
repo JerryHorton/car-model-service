@@ -4,10 +4,12 @@ import cn.cug.sxy.domain.draft.adapter.repository.IEditDraftRepository;
 import cn.cug.sxy.domain.draft.model.entity.EditDraftEntity;
 import cn.cug.sxy.domain.draft.model.valobj.EditDraftPage;
 import cn.cug.sxy.types.enums.BizType;
+import cn.cug.sxy.types.enums.EditType;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -29,7 +31,7 @@ public class EditDraftService implements IEditDraftService {
     @Override
     public void appendDraft(Long sessionId, String scopeId, String bizType, String operator,
                             String opType, Long targetId, String oldContent, String newContent, String status, String remark) {
-        if (StringUtils.isAnyBlank(bizType, operator, opType) || StringUtils.isBlank(newContent)) {
+        if (StringUtils.isAnyBlank(bizType, operator, opType) || (!EditType.DELETE.name().equals(opType) && StringUtils.isBlank(newContent))) {
             throw new IllegalArgumentException("参数不能为空");
         }
         // 查询当前会话下的是否已存在指定业务ID的草稿记录

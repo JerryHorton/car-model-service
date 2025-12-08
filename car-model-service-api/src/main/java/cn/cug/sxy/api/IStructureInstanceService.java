@@ -128,4 +128,68 @@ public interface IStructureInstanceService {
      */
     Response<InstanceCompareResultVO> compareInstances(Long instanceId1, Long instanceId2);
 
+    /**
+     * 创建新版本（从模板创建，自动生成版本号）
+     *
+     * @param instanceId 源实例ID
+     * @return 新版本实例详情
+     */
+    Response<InstanceDetailVO> createVersionFromInstance(Long instanceId);
+
+    /**
+     * 启用版本
+     *
+     * @param instanceId 实例ID
+     * @return 启用结果
+     */
+    Response<Boolean> activateVersion(Long instanceId);
+
+    /**
+     * 根据实例编码查询启用版本
+     *
+     * @param instanceCode 实例编码
+     * @return 启用版本实例详情
+     */
+    Response<InstanceDetailVO> getActiveVersionByCode(String instanceCode);
+
+    /**
+     * 查询实例的所有版本
+     *
+     * @param instanceCode 实例编码
+     * @return 所有版本的实例列表
+     */
+    Response<List<InstanceBaseVO>> findAllVersions(String instanceCode);
+
+    /**
+     * 禁用版本
+     *
+     * @param instanceId 实例ID
+     * @return 禁用结果
+     */
+    Response<Boolean> disableVersion(Long instanceId);
+
+    /**
+     * 删除版本
+     *
+     * @param instanceId 实例ID
+     * @return 删除结果
+     */
+    Response<Boolean> deleteVersion(Long instanceId);
+
+    /**
+     * 删除实例（删除实例及其所有节点）
+     *
+     * @param instanceId 实例ID
+     * @return 删除结果
+     */
+    Response<Boolean> deleteInstance(Long instanceId);
+
+    /**
+     * 恢复实例（将DELETED状态恢复为ENABLED）
+     *
+     * @param instanceId 实例ID
+     * @return 恢复结果
+     */
+    Response<Boolean> restoreInstance(Long instanceId);
+
 }

@@ -22,13 +22,11 @@ import cn.cug.sxy.types.exception.AppException;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import org.redisson.api.RLock;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -80,9 +78,9 @@ public class WorkHourRepository implements IWorkHourRepository {
                     parentWorkHourPO.setStandardHours(parentWorkHourPO.getStandardHours().add(workHourEntity.getStandardHours()));
                     workHourDao.update(parentWorkHourPO);
                 }
-            } catch (DuplicateKeyException e) {
+            } catch (Exception e) {
                 status.setRollbackOnly();
-                throw new AppException(ResponseCode.WORK_HOUR_EXISTS_ERROR, e);
+                throw e;
             }
             return 1;
         });
@@ -97,7 +95,16 @@ public class WorkHourRepository implements IWorkHourRepository {
     @Override
     public WorkHourEntity saveWithoutUpdatingParent(WorkHourEntity workHourEntity) {
         WorkHourPO workHourPO = WorkHourConverter.toPO(workHourEntity);
-        workHourDao.insert(workHourPO);
+        transactionTemplate.execute(status -> {
+            try {
+                workHourDao.insert(workHourPO);
+                // 不更新父工时的标准工时，用于批量创建场景
+            } catch (Exception e) {
+                status.setRollbackOnly();
+                throw e;
+            }
+            return 1;
+        });
         // 设置生成的ID
         if (workHourPO.getId() != null && workHourEntity.getId() == null) {
             workHourEntity.setId(new WorkHourId(workHourPO.getId()));
@@ -139,7 +146,9 @@ public class WorkHourRepository implements IWorkHourRepository {
         }
         List<WorkHourPO> workHourPOList = workHourDao.selectByParentId(parentId.getId());
 
-        return WorkHourConverter.toEntityList(workHourPOList);
+        return workHourPOList.stream()
+                .map(WorkHourConverter::toEntity)
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -249,12 +258,12 @@ public class WorkHourRepository implements IWorkHourRepository {
 
     @Override
     public List<WorkHourEntity> findMainByPartId(PartId partId) {
-        if (partId == null) {
-            return Collections.emptyList();
-        }
-        List<WorkHourPO> mainWorkHours = workHourDao.selectMainByPartId(partId.getId());
+        List<PartHourPO> partHourPOS = partHourDao.selectByPartId(partId.getId());
 
-        return WorkHourConverter.toEntityList(mainWorkHours);
+        return partHourPOS.stream()
+                .map(partHourPO -> findById(new WorkHourId(partHourPO.getHourId())).orElse(null))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -272,7 +281,7 @@ public class WorkHourRepository implements IWorkHourRepository {
         if (workHourEntity == null) {
             return false;
         }
-        WorkHourId parentId = workHourEntity.isMainWorkHour() ? workHourEntity.getId() : workHourEntity.getParentId();
+        WorkHourId parentId = workHourEntity.getParentId();
         String lockKey = Constants.RedisKey.EDIT_WORK_HOUR_LOCK_KEY + parentId.getId();
         RLock lock = redisService.getLock(lockKey);
         try {

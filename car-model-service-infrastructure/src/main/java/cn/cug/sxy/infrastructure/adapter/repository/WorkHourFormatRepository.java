@@ -108,11 +108,14 @@ public class WorkHourFormatRepository extends AbstractRepository implements IWor
     @Override
     public WorkHourFormatPage queryPage(String description, String codeKeyword, String type, Status status, Integer pageNo, Integer pageSize) {
         PageHelper.startPage(pageNo, pageSize);
-        List<WorkHourFormatPO> workHourFormatPOList = workHourFormatDao.selectByCondition(
-                description,
-                status != null ? status.getCode() : null,
-                codeKeyword,
-                type
+        List<WorkHourFormatPO> workHourFormatPOList = getDataFromCacheOrDB(
+                Constants.RedisKey.WORK_HOUR_FORMAT_PAGE_KEY + pageNo + Constants.UNDERLINE + pageSize,
+                () -> workHourFormatDao.selectByCondition(
+                        description,
+                        status != null ? status.getCode() : null,
+                        codeKeyword,
+                        type
+                )
         );
         PageInfo<WorkHourFormatPO> pageInfo = new PageInfo<>(workHourFormatPOList);
         List<WorkHourFormatEntity> records = pageInfo.getList().stream()

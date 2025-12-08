@@ -7,7 +7,6 @@
         <id column="id" property="id"/>
         <result column="parent_id" property="parentId"/>
         <result column="code" property="code"/>
-        <result column="part_id" property="partId"/>
         <result column="usage_id" property="usageId"/>
         <result column="description" property="description"/>
         <result column="standard_hours" property="standardHours"/>
@@ -29,9 +28,9 @@
     <!-- 插入工时记录 -->
     <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.WorkHourPO" useGeneratedKeys="true"
             keyProperty="id">
-        INSERT INTO work_hour (parent_id, code, part_id, usage_id, description, standard_hours, type, step_order, status,
+        INSERT INTO work_hour (parent_id, code, usage_id, description, standard_hours, type, step_order, status,
                                edit_status, creator, current_editor, created_time, updated_time)
-        VALUES (#{parentId}, #{code}, #{partId}, #{usageId}, #{description}, #{standardHours}, #{type}, #{stepOrder}, #{status},
+        VALUES (#{parentId}, #{code}, #{usageId}, #{description}, #{standardHours}, #{type}, #{stepOrder}, #{status},
                 #{editStatus}, #{creator}, #{currentEditor}, NOW(), NOW())
     </insert>
 
@@ -113,7 +112,7 @@
         <include refid="Base_Column_List"/>
         FROM work_hour
         WHERE parent_id = #{parentId}
-        AND status != 'DELETE'
+        AND status = 'ENABLED'
         ORDER BY step_order ASC
     </select>
 
@@ -177,15 +176,6 @@
                 AND code LIKE #{codeKeyword}
             </if>
         </where>
-    </select>
-
-     <!-- 根据备件ID查询主工时记录列表 -->
-    <select id="selectMainByPartId" resultMap="WorkHourResultMap">
-        SELECT
-        <include refid="Base_Column_List"/>
-        FROM work_hour
-        WHERE part_id = #{partId}
-        AND type = 'MAIN'
     </select>
 
 </mapper> 

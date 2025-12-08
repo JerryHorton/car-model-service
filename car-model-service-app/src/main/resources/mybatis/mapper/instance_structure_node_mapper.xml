@@ -103,6 +103,7 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE id = #{id}
+        AND status != 'DELETED'
     </select>
 
     <select id="selectByInstanceId" resultMap="dataMap">
@@ -110,6 +111,7 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE instance_id = #{instanceId}
+        AND status != 'DELETED'
         ORDER BY node_level ASC, sort_order ASC
     </select>
 
@@ -119,6 +121,7 @@
         FROM structure_instance_node
         WHERE instance_id = #{instanceId}
         AND parent_id IS NULL
+        AND status != 'DELETED'
         ORDER BY sort_order ASC
     </select>
 
@@ -127,6 +130,7 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE parent_id = #{parentId}
+        AND status != 'DELETED'
         ORDER BY sort_order ASC
     </select>
 
@@ -137,6 +141,7 @@
         FROM structure_instance_node
         WHERE instance_id = #{instanceId}
         AND node_type = #{nodeType}
+        AND status != 'DELETED'
         ORDER BY sort_order ASC
     </select>
 
@@ -157,6 +162,7 @@
         FROM structure_instance_node
         WHERE instance_id = #{instanceId}
         AND (node_name LIKE #{nodeName} OR node_name_en LIKE #{nodeNameEn})
+        AND status != 'DELETED'
         ORDER BY node_level ASC, sort_order ASC
     </select>
 
@@ -165,6 +171,7 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE node_path LIKE #{nodePath}
+        AND status != 'DELETED'
         ORDER BY node_level ASC, sort_order ASC
     </select>
 
@@ -173,6 +180,7 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE node_path LIKE #{pathPattern}
+        AND status != 'DELETED'
         ORDER BY node_level ASC, sort_order ASC
     </select>
 
@@ -181,42 +189,68 @@
         <include refid="Base_Column_List"/>
         FROM structure_instance_node
         WHERE usage_id = #{usageId}
+        AND status != 'DELETED'
         ORDER BY node_level ASC, sort_order ASC
     </select>
 
-    <delete id="deleteById" parameterType="java.lang.Long">
-        DELETE
-        FROM structure_instance_node
+    <update id="deleteById" parameterType="java.lang.Long">
+        UPDATE structure_instance_node
+        SET status = 'DELETED',
+            updated_time = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <update id="deleteByInstanceId" parameterType="java.lang.Long">
+        UPDATE structure_instance_node
+        SET status = 'DELETED',
+            updated_time = NOW()
+        WHERE instance_id = #{instanceId}
+        AND status != 'DELETED'
+    </update>
+
+    <update id="restoreByInstanceId" parameterType="java.lang.Long">
+        UPDATE structure_instance_node
+        SET status = 'ENABLED',
+            updated_time = NOW()
+        WHERE instance_id = #{instanceId}
+        AND status = 'DELETED'
+    </update>
+
+    <update id="deleteByNodePathStartWith" parameterType="java.lang.String">
+        UPDATE structure_instance_node
+        SET status = 'DELETED',
+            updated_time = NOW()
+        WHERE node_path LIKE #{nodePath}
+    </update>
+
+    <update id="deleteByUsageId" parameterType="java.lang.Long">
+        UPDATE structure_instance_node
+        SET status = 'DELETED',
+            updated_time = NOW()
+        WHERE usage_id = #{usageId}
+    </update>
+
+    <delete id="physicalDeleteById" parameterType="java.lang.Long">
+        DELETE FROM structure_instance_node
         WHERE id = #{id}
     </delete>
 
-    <delete id="deleteByInstanceId" parameterType="java.lang.Long">
-        DELETE
-        FROM structure_instance_node
-        WHERE instance_id = #{instanceId}
-    </delete>
-
-    <delete id="deleteByNodePathStartWith" parameterType="java.lang.String">
-        DELETE
-        FROM structure_instance_node
-        WHERE node_path LIKE #{nodePath}
-    </delete>
-
-    <delete id="deleteByUsageId" parameterType="java.lang.Long">
-        DELETE
-        FROM structure_instance_node
-        WHERE usage_id = #{usageId}
+    <delete id="physicalDeleteByNodePathStartWith" parameterType="java.lang.String">
+        DELETE FROM structure_instance_node
+        WHERE node_path = #{nodePath} OR node_path LIKE CONCAT(#{nodePath}, '-%')
     </delete>
 
     <select id="countByParentId" parameterType="java.lang.Long" resultType="int">
         SELECT COUNT(1)
         FROM structure_instance_node
         WHERE parent_id = #{parentId}
+        AND status != 'DELETED'
     </select>
 
     <select id="countByInstanceId" parameterType="java.lang.Long" resultType="int">
         SELECT COUNT(1)
         FROM structure_instance_node
         WHERE instance_id = #{instanceId}
+        AND status != 'DELETED'
     </select>
 </mapper>

@@ -28,7 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * @version 1.0
@@ -127,26 +131,8 @@ public class WorkHourCommandService implements IWorkHourCommandService {
         WorkHourEntity workHourEntity = validateWorkHour(sessionId, scopeId, workHourId);
         try {
             String originContent = objectMapper.writeValueAsString(workHourEntity);
-            // 更改状态
+            // 更改状态为编辑中
             workHourEntity.setStatus(status == null ? workHourEntity.getStatus() : status);
-            // 如果是子工时，且标准工时有变更，需更新主工时的标准工时
-            if (workHourEntity.isSubWorkHour() && !Objects.equals(workHourEntity.getStandardHours(), standardHours)) {
-                // 更新主工时的标准工时
-                WorkHourEntity parentWorkHour = validateWorkHour(workHourEntity.getParentId());
-                String parentOriginContent = objectMapper.writeValueAsString(parentWorkHour);
-                parentWorkHour.setStandardHours(parentWorkHour.getStandardHours().subtract(workHourEntity.getStandardHours().subtract(standardHours == null ? BigDecimal.ZERO : standardHours)));
-                editDraftService.appendDraft(
-                        sessionId,
-                        scopeId,
-                        BizType.WORK_HOUR.name(),
-                        username,
-                        EditType.UPDATE.name(),
-                        parentWorkHour.getId().getId(),
-                        parentOriginContent,
-                        objectMapper.writeValueAsString(parentWorkHour),
-                        Status.ENABLED.name(),
-                        "更新工时");
-            }
             // 保存对应草稿
             workHourEntity.update(code, description, standardHours, stepOrder, status);
             editDraftService.appendDraft(
@@ -406,25 +392,28 @@ public class WorkHourCommandService implements IWorkHourCommandService {
             String mainCode,
             String mainDescription,
             List<SubWorkHourTemplateInfo> subWorkHourInfos,
-            Long partId,
             Long usageId,
             Long sessionId,
             String scopeId,
             String creator) {
-        log.info("从模板创建工时树 mainCode={}, partId={}, usageId={}, creator={}, subWorkHoursCount={}",
-                mainCode, partId, usageId, creator, subWorkHourInfos != null ? subWorkHourInfos.size() : 0);
+        log.info("从模板创建工时树 mainCode={}, usageId={}, creator={}, subWorkHoursCount={}",
+                mainCode, usageId, creator, subWorkHourInfos != null ? subWorkHourInfos.size() : 0);
+
         // 1. 验证子工时列表不为空
         if (subWorkHourInfos == null || subWorkHourInfos.isEmpty()) {
             throw new AppException("子工时列表不能为空");
         }
+
         // 2. 按 stepOrder 排序子工时
         List<SubWorkHourTemplateInfo> sortedSubWorkHours = subWorkHourInfos.stream()
                 .sorted(Comparator.comparing(SubWorkHourTemplateInfo::getStepOrder))
-                .toList();
+                .collect(Collectors.toList());
+
         // 3. 计算主工时的标准工时 = 所有子工时之和
         BigDecimal mainStandardHours = sortedSubWorkHours.stream()
                 .map(SubWorkHourTemplateInfo::getStandardHours)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+
         // 4. 创建主工时实体
         WorkHourEntity mainWorkHour = WorkHourEntity.create(
                 new WorkHourCode(mainCode),
@@ -435,13 +424,14 @@ public class WorkHourCommandService implements IWorkHourCommandService {
                 null,  // stepOrder
                 creator
         );
-        mainWorkHour.setPartId(partId);
         mainWorkHour.setUsageId(usageId);
         // 设置状态为DRAFT
         mainWorkHour.setStatus(Status.DRAFT);
+
         // 5. 先保存主工时到数据库（获取ID）
         mainWorkHour = workHourRepository.save(mainWorkHour);
         log.info("主工时已保存到数据库，ID={}", mainWorkHour.getId().getId());
+
         // 6. 创建主工时草稿（有targetId）
         saveWorkHourDraft(
                 mainWorkHour,
@@ -451,7 +441,8 @@ public class WorkHourCommandService implements IWorkHourCommandService {
                 EditType.CREATE.name(),
                 "从模板创建主工时"
         );
-        // 7. 批量创建子工时
+
+        // 7. 批量创建子工时（使用saveWithoutUpdatingParent避免重复累加主工时标准工时）
         List<WorkHourEntity> subWorkHourEntities = new ArrayList<>();
         for (SubWorkHourTemplateInfo subInfo : sortedSubWorkHours) {
             // 创建子工时实体
@@ -464,13 +455,14 @@ public class WorkHourCommandService implements IWorkHourCommandService {
                     subInfo.getStepOrder(),
                     creator
             );
-            subWorkHour.setPartId(partId);
             subWorkHour.setUsageId(usageId);
             // 设置状态为DRAFT
             subWorkHour.setStatus(Status.DRAFT);
-            // 保存子工时到数据库
+
+            // 保存子工时到数据库（不更新主工时，因为主工时已经计算了所有子工时之和）
             subWorkHour = workHourRepository.saveWithoutUpdatingParent(subWorkHour);
             log.info("子工时已保存到数据库，ID={}, stepOrder={}", subWorkHour.getId().getId(), subInfo.getStepOrder());
+
             // 创建子工时草稿（有targetId）
             saveWorkHourDraft(
                     subWorkHour,
@@ -480,10 +472,13 @@ public class WorkHourCommandService implements IWorkHourCommandService {
                     EditType.CREATE.name(),
                     "从模板创建子工时"
             );
+
             subWorkHourEntities.add(subWorkHour);
         }
+
         // 8. 设置子工时列表到主工时
         mainWorkHour.setChildren(subWorkHourEntities);
+
         log.info("从模板创建工时树成功 mainCode={}, 主工时ID={}, 子工时数量={}",
                 mainCode, mainWorkHour.getId().getId(), subWorkHourEntities.size());
 

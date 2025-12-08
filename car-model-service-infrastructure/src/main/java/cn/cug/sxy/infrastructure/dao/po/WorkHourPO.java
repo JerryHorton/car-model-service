@@ -28,10 +28,6 @@ public class WorkHourPO extends BasePO {
      */
     private String code;
     /**
-     * 备件ID
-     */
-    private Long partId;
-    /**
      * 用法ID
      */
     private Long usageId;

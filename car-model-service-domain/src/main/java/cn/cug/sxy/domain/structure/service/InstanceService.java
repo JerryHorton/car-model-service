@@ -35,16 +35,25 @@ public class InstanceService implements IInstanceService {
     private final IInstanceNodeRepository instanceNodeRepository;
     private final ITemplateRepository templateRepository;
     private final ITemplateNodeRepository templateNodeRepository;
+    private final cn.cug.sxy.domain.usage.service.IUsageManagementService usageManagementService;
+    private final cn.cug.sxy.domain.part.service.IPartUsageManageService partUsageManageService;
+    private final cn.cug.sxy.domain.usage.adapter.repository.IUsageConfigCombinationRepository usageConfigCombinationRepository;
 
     public InstanceService(
             IInstanceRepository instanceRepository,
             IInstanceNodeRepository instanceNodeRepository,
             ITemplateRepository templateRepository,
-            ITemplateNodeRepository templateNodeRepository) {
+            ITemplateNodeRepository templateNodeRepository,
+            cn.cug.sxy.domain.usage.service.IUsageManagementService usageManagementService,
+            cn.cug.sxy.domain.part.service.IPartUsageManageService partUsageManageService,
+            cn.cug.sxy.domain.usage.adapter.repository.IUsageConfigCombinationRepository usageConfigCombinationRepository) {
         this.instanceRepository = instanceRepository;
         this.instanceNodeRepository = instanceNodeRepository;
         this.templateRepository = templateRepository;
         this.templateNodeRepository = templateNodeRepository;
+        this.usageManagementService = usageManagementService;
+        this.partUsageManageService = partUsageManageService;
+        this.usageConfigCombinationRepository = usageConfigCombinationRepository;
     }
 
     @Override
@@ -113,15 +122,20 @@ public class InstanceService implements IInstanceService {
             throw new AppException(
                     String.format("实例编码[%s]和版本[%s]的组合已存在", instanceCode.getCode(), newVersion));
         }
-        // 创建新版本实例
-        StructureInstanceEntity newInstance = StructureInstanceEntity.create(
-                instanceCode,
-                sourceInstance.getInstanceName(),
-                instanceDesc,
-                sourceInstance.getSeriesId(),
-                sourceInstance.getModelId(),
-                newVersion,
-                creator);
+        // 创建新版本实例（状态为DRAFT）
+        StructureInstanceEntity newInstance = StructureInstanceEntity.builder()
+                .instanceCode(instanceCode)
+                .instanceName(sourceInstance.getInstanceName())
+                .instanceDesc(instanceDesc)
+                .seriesId(sourceInstance.getSeriesId())
+                .modelId(sourceInstance.getModelId())
+                .version(newVersion)
+                .status(Status.DRAFT)
+                .isPublished(false)
+                .creator(creator)
+                .createdTime(java.time.LocalDateTime.now())
+                .updatedTime(java.time.LocalDateTime.now())
+                .build();
         instanceRepository.save(newInstance);
         // 复制节点结构
         copyNodeStructure(sourceInstanceId, newInstance.getId(), creator);
@@ -341,12 +355,12 @@ public class InstanceService implements IInstanceService {
         if (instanceId == null) {
             throw new IllegalArgumentException("实例ID不能为空");
         }
-        // 先删除所有节点
+        // 先逻辑删除所有节点（将状态更新为DELETED）
         int count = instanceNodeRepository.deleteByInstanceId(instanceId);
-        // 再删除实例（逻辑删除，将状态更新为删除）
+        // 再逻辑删除实例（将状态更新为DELETED）
         int result = instanceRepository.deleteById(instanceId);
 
-        return count > 0 && result > 0;
+        return count >= 0 && result > 0;
     }
 
     @Override
@@ -451,13 +465,105 @@ public class InstanceService implements IInstanceService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public int deleteNodeAndChildren(InstanceNodeId nodeId) {
         // 参数校验
         if (nodeId == null) {
             throw new IllegalArgumentException("节点ID不能为空");
         }
-        // 删除节点及其子节点
-        return instanceNodeRepository.deleteSubTree(nodeId);
+        // 查询节点
+        Optional<StructureInstanceNodeEntity> nodeOpt = instanceNodeRepository.findById(nodeId);
+        if (nodeOpt.isEmpty()) {
+            throw new AppException("节点不存在");
+        }
+        StructureInstanceNodeEntity node = nodeOpt.get();
+        // 查询实例，检查是否为DRAFT状态
+        Optional<StructureInstanceEntity> instanceOpt = instanceRepository.findById(node.getInstanceId());
+        if (instanceOpt.isEmpty()) {
+            throw new AppException("实例不存在");
+        }
+        StructureInstanceEntity instance = instanceOpt.get();
+        
+        // 如果是DRAFT版本，使用物理删除；否则使用逻辑删除
+        int result;
+        if (instance.getStatus() == Status.DRAFT) {
+            // DRAFT版本：物理删除
+            // 先收集所有需要删除的USAGE节点（包括子树中的）
+            List<StructureInstanceNodeEntity> usageNodesToDelete = new ArrayList<>();
+            if (node.getNodeType() == NodeType.USAGE && node.getUsageId() != null) {
+                usageNodesToDelete.add(node);
+            }
+            // 收集子树中的所有USAGE节点
+            if (StringUtils.isNotBlank(node.getNodePath())) {
+                // 查询所有以当前节点路径开头的节点（包括当前节点本身和所有子节点）
+                List<StructureInstanceNodeEntity> subtreeNodes = instanceNodeRepository.findByPathLike(node.getNodePath() + "%");
+                for (StructureInstanceNodeEntity subtreeNode : subtreeNodes) {
+                    if (subtreeNode.getNodeType() == NodeType.USAGE && subtreeNode.getUsageId() != null) {
+                        usageNodesToDelete.add(subtreeNode);
+                    }
+                }
+            } else {
+                // 递归收集子节点中的USAGE节点
+                collectUsageNodesRecursively(nodeId, usageNodesToDelete);
+            }
+            // 删除所有USAGE节点关联的用法相关数据
+            for (StructureInstanceNodeEntity usageNode : usageNodesToDelete) {
+                deleteUsageRelatedData(new cn.cug.sxy.domain.usage.model.valobj.UsageId(usageNode.getUsageId()));
+            }
+            // 物理删除节点及其子树
+            if (StringUtils.isNotBlank(node.getNodePath())) {
+                // 使用精确路径匹配：删除当前节点（node_path = '1-2'）和所有子节点（node_path LIKE '1-2-%'）
+                result = instanceNodeRepository.physicalDeleteByNodePathStartWith(node.getNodePath());
+            } else {
+                // 递归物理删除子节点
+                result = physicalDeleteChildrenRecursively(nodeId);
+                result += instanceNodeRepository.physicalDeleteById(nodeId);
+            }
+        } else {
+            // 非DRAFT版本：逻辑删除
+            result = instanceNodeRepository.deleteSubTree(nodeId);
+        }
+
+        return result;
+    }
+
+    /**
+     * 递归收集USAGE节点（仅用于DRAFT版本）
+     */
+    private void collectUsageNodesRecursively(InstanceNodeId parentId, List<StructureInstanceNodeEntity> usageNodes) {
+        List<StructureInstanceNodeEntity> children = instanceNodeRepository.findByParentId(parentId);
+        for (StructureInstanceNodeEntity child : children) {
+            if (child.getNodeType() == NodeType.USAGE && child.getUsageId() != null) {
+                usageNodes.add(child);
+            }
+            collectUsageNodesRecursively(child.getId(), usageNodes);
+        }
+    }
+
+    /**
+     * 递归物理删除子节点（仅用于DRAFT版本）
+     */
+    private int physicalDeleteChildrenRecursively(InstanceNodeId parentId) {
+        int count = 0;
+        List<StructureInstanceNodeEntity> children = instanceNodeRepository.findByParentId(parentId);
+        for (StructureInstanceNodeEntity child : children) {
+            count += physicalDeleteChildrenRecursively(child.getId());
+            count += instanceNodeRepository.physicalDeleteById(child.getId());
+        }
+
+        return count;
+    }
+
+    /**
+     * 删除用法相关数据（用法、配置组合、用法-备件关联）
+     */
+    private void deleteUsageRelatedData(cn.cug.sxy.domain.usage.model.valobj.UsageId usageId) {
+        // 1. 删除用法-备件关联
+        partUsageManageService.clearParts(usageId);
+        // 2. 删除配置组合（会自动级联删除配置组合明细）
+        usageConfigCombinationRepository.deleteByUsageId(usageId);
+        // 3. 删除用法（逻辑删除）
+        usageManagementService.deleteUsage(usageId);
     }
 
     @Override
@@ -480,6 +586,31 @@ public class InstanceService implements IInstanceService {
         }
         // 更新状态
         int result = instanceRepository.updateStatus(instanceId, Status.DISABLED);
+
+        return result > 0;
+    }
+
+    @Override
+    public boolean restoreInstance(InstanceId instanceId) {
+        // 参数校验
+        if (instanceId == null) {
+            throw new IllegalArgumentException("实例ID不能为空");
+        }
+        // 查询实例，检查状态
+        Optional<StructureInstanceEntity> instanceOpt = instanceRepository.findById(instanceId);
+        if (instanceOpt.isEmpty()) {
+            throw new AppException("实例不存在");
+        }
+        StructureInstanceEntity instance = instanceOpt.get();
+        if (instance.getStatus() != Status.DELETED) {
+            throw new AppException("只能恢复已删除的实例");
+        }
+        // 恢复实例：将状态更新为ENABLED
+        int result = instanceRepository.updateStatus(instanceId, Status.ENABLED);
+        // 同时恢复所有节点的状态为ENABLED
+        if (result > 0) {
+            instanceNodeRepository.restoreByInstanceId(instanceId);
+        }
 
         return result > 0;
     }

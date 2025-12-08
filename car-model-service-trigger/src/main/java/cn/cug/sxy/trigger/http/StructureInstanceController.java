@@ -9,7 +9,9 @@ import cn.cug.sxy.domain.series.model.valobj.SeriesId;
 import cn.cug.sxy.domain.structure.model.entity.StructureInstanceEntity;
 import cn.cug.sxy.domain.structure.model.entity.StructureInstanceNodeEntity;
 import cn.cug.sxy.domain.structure.model.valobj.*;
+import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
 import cn.cug.sxy.domain.structure.service.IInstanceService;
+import cn.cug.sxy.domain.structure.service.IInstanceVersionService;
 import cn.cug.sxy.trigger.http.util.ControllerHelper;
 import cn.cug.sxy.types.enums.ResponseCode;
 import cn.cug.sxy.types.enums.Status;
@@ -37,9 +39,13 @@ import java.util.stream.Collectors;
 public class StructureInstanceController implements IStructureInstanceService {
 
     private final IInstanceService instanceService;
+    private final IInstanceVersionService instanceVersionService;
 
-    public StructureInstanceController(IInstanceService instanceService) {
+    public StructureInstanceController(
+            IInstanceService instanceService,
+            IInstanceVersionService instanceVersionService) {
         this.instanceService = instanceService;
+        this.instanceVersionService = instanceVersionService;
     }
 
     @RequestMapping(value = "create_instance", method = RequestMethod.POST)
@@ -525,5 +531,139 @@ public class StructureInstanceController implements IStructureInstanceService {
         return result;
     }
 
+    @RequestMapping(value = "create_version_from_instance", method = RequestMethod.POST)
+    @Override
+    public Response<InstanceDetailVO> createVersionFromInstance(@RequestParam Long instanceId) {
+        log.info("创建新版本 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            StructureInstanceEntity newInstance = instanceVersionService.createNewVersion(
+                    new InstanceId(instanceId),
+                    CurrentUserContext.username()
+            );
+            InstanceDetailVO instanceDetail = getInstanceDetailVO(newInstance.getId());
+            log.info("创建新版本成功 instanceId={}, newInstanceId={}, version={}",
+                    instanceId, newInstance.getId().getId(), newInstance.getVersion());
+            return instanceDetail;
+        }, "创建新版本 instanceId=" + instanceId);
+    }
+
+    @RequestMapping(value = "activate_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> activateVersion(@RequestParam Long instanceId) {
+        log.info("启用版本 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            instanceVersionService.activateVersion(new InstanceId(instanceId));
+            log.info("启用版本成功 instanceId={}", instanceId);
+            return true;
+        }, "启用版本 instanceId=" + instanceId);
+    }
+
+    @RequestMapping(value = "get_active_version", method = RequestMethod.GET)
+    @Override
+    public Response<InstanceDetailVO> getActiveVersionByCode(@RequestParam String instanceCode) {
+        log.info("根据实例编码查询启用版本 instanceCode={}", instanceCode);
+
+        return ControllerHelper.execute(() -> {
+            if (StringUtils.isBlank(instanceCode)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            java.util.Optional<StructureInstanceEntity> activeVersionOpt = instanceVersionService.findActiveVersionByCode(
+                    new InstanceCode(instanceCode));
+            if (activeVersionOpt.isEmpty()) {
+                throw new AppException("未找到启用版本 instanceCode=" + instanceCode);
+            }
+            InstanceDetailVO instanceDetail = getInstanceDetailVO(activeVersionOpt.get().getId());
+            log.info("根据实例编码查询启用版本成功 instanceCode={}, instanceId={}",
+                    instanceCode, activeVersionOpt.get().getId().getId());
+            return instanceDetail;
+        }, "根据实例编码查询启用版本 instanceCode=" + instanceCode);
+    }
+
+    @RequestMapping(value = "find_all_versions", method = RequestMethod.GET)
+    @Override
+    public Response<List<InstanceBaseVO>> findAllVersions(@RequestParam String instanceCode) {
+        log.info("查询实例的所有版本 instanceCode={}", instanceCode);
+
+        return ControllerHelper.execute(() -> {
+            if (StringUtils.isBlank(instanceCode)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            java.util.List<StructureInstanceEntity> allVersions = instanceVersionService.findAllVersionsByCode(
+                    new InstanceCode(instanceCode));
+            java.util.List<InstanceBaseVO> versionVOs = allVersions.stream()
+                    .map(this::convertToInstanceBaseVO)
+                    .collect(Collectors.toList());
+            log.info("查询实例的所有版本成功 instanceCode={}, versionCount={}", instanceCode, versionVOs.size());
+            return versionVOs;
+        }, "查询实例的所有版本 instanceCode=" + instanceCode);
+    }
+
+    @RequestMapping(value = "disable_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> disableVersion(@RequestParam Long instanceId) {
+        log.info("禁用版本 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            instanceVersionService.disableVersion(new InstanceId(instanceId));
+            log.info("禁用版本成功 instanceId={}", instanceId);
+            return true;
+        }, "禁用版本 instanceId=" + instanceId);
+    }
+
+    @RequestMapping(value = "delete_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> deleteVersion(@RequestParam Long instanceId) {
+        log.info("删除版本 instanceId={}", instanceId);
+
+        return ControllerHelper.execute(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            instanceVersionService.deleteVersion(new InstanceId(instanceId));
+            log.info("删除版本成功 instanceId={}", instanceId);
+            return true;
+        }, "删除版本 instanceId=" + instanceId);
+    }
+
+    @RequestMapping(value = "delete_instance", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> deleteInstance(@RequestParam Long instanceId) {
+        log.info("删除车型结构树实例 instanceId={}", instanceId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            boolean success = instanceService.deleteInstanceWithAllNodes(new InstanceId(instanceId));
+            log.info("删除车型结构树实例成功 instanceId={}, success={}", instanceId, success);
+            return success;
+        }, "删除车型结构树实例 instanceId=" + instanceId, false);
+    }
+
+    @RequestMapping(value = "restore_instance", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> restoreInstance(@RequestParam Long instanceId) {
+        log.info("恢复车型结构树实例 instanceId={}", instanceId);
+
+        return ControllerHelper.executeWithFailureData(() -> {
+            if (instanceId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            boolean success = instanceService.restoreInstance(new InstanceId(instanceId));
+            log.info("恢复车型结构树实例成功 instanceId={}, success={}", instanceId, success);
+            return success;
+        }, "恢复车型结构树实例 instanceId=" + instanceId, false);
+    }
 
 }

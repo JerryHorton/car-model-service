@@ -100,4 +100,22 @@
         WHERE id = #{draftId}
     </delete>
 
+    <select id="selectById" resultMap="DraftMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_draft
+        WHERE id = #{draftId}
+    </select>
+
+    <select id="selectByIds" resultMap="DraftMap">
+        SELECT
+        <include refid="Base_Columns"/>
+        FROM edit_draft
+        WHERE id IN
+        <foreach collection="draftIds" item="draftId" open="(" separator="," close=")">
+            #{draftId}
+        </foreach>
+        AND status = 'ENABLED'
+    </select>
+
 </mapper>

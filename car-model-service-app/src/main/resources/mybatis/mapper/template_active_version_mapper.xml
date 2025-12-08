@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.ITemplateActiveVersionDao">
+
+    <resultMap id="dataMap" type="cn.cug.sxy.infrastructure.dao.po.TemplateActiveVersionPO">
+        <id column="id" property="id"/>
+        <result column="template_code" property="templateCode"/>
+        <result column="active_template_id" property="activeTemplateId"/>
+        <result column="active_version" property="activeVersion"/>
+        <result column="creator" property="creator"/>
+        <result column="created_time" property="createdTime"/>
+        <result column="updated_time" property="updatedTime"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,
+        template_code,
+        active_template_id,
+        active_version,
+        creator,
+        created_time,
+        updated_time
+    </sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.TemplateActiveVersionPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO template_active_version (template_code, active_template_id, active_version, creator, created_time, updated_time)
+        VALUES (#{templateCode}, #{activeTemplateId}, #{activeVersion}, #{creator}, NOW(), NOW())
+    </insert>
+
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.TemplateActiveVersionPO">
+        UPDATE template_active_version
+        SET active_template_id = #{activeTemplateId},
+            active_version = #{activeVersion},
+            updated_time = NOW()
+        WHERE template_code = #{templateCode}
+    </update>
+
+    <select id="selectByTemplateCode" resultMap="dataMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM template_active_version
+        WHERE template_code = #{templateCode}
+    </select>
+
+    <select id="selectByTemplateId" resultMap="dataMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM template_active_version
+        WHERE active_template_id = #{templateId}
+    </select>
+
+    <delete id="deleteByTemplateCode">
+        DELETE FROM template_active_version
+        WHERE template_code = #{templateCode}
+    </delete>
+
+</mapper>
+

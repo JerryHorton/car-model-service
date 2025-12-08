@@ -32,6 +32,7 @@ public class Constants {
         public static final String TEMPLATE_STRUCTURE_BY_CODE_KEY = "template_structure:template_structure_by_code_key_";
         public static final String TEMPLATE_STRUCTURE_BY_CODE_VERSION_KEY = "template_structure:template_structure_by_code_version_key_";
         public static final String TEMPLATE_STRUCTURE_ALL_KEY = "template_structure:template_structure_all_key_";
+        public static final String TEMPLATE_ACTIVE_VERSION_BY_CODE_KEY = "template_active_version:template_active_version_by_code_key_";
 
         public static final String TEMPLATE_STRUCTURE_NODE_BY_ID_KEY = "template_structure:template_structure_node_by_id_key_";
         public static final String TEMPLATE_STRUCTURE_NODES_BY_TEMPLATE_ID_KEY = "template_structure:template_structure_nodes_by_template_id_key_";

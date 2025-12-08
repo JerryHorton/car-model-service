@@ -27,7 +27,6 @@ public enum ResponseCode {
     PARENT_WORK_HOUR_MUST_BE_MAIN_ERROR("ERR_BIZ_104", "父工时必须为主工时"),
     CANNOT_DELETE_MAIN_WORK_HOUR_WITH_SUBS_ERROR("ERR_BIZ_105", "主工时有子工时时不能删除"),
     WORK_HOUR_FORMAT_NOT_FOUND_ERROR("ERR_BIZ_106", "工时模板不存在"),
-    WORK_HOUR_EXISTS_ERROR("ERR_BIZ_107", "工时已存在"),
 
     // 模板相关错误码
     TEMPLATE_NOT_FOUND("ERR_BIZ_202", "模板不存在"),

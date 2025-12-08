@@ -8,6 +8,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 /**
  * @version 1.0
  * @Date 2025/7/21 15:08
@@ -53,6 +55,15 @@ public class CarSeriesEntity {
      * 编辑状态
      */
     private String editStatus;
+
+    /**
+     * 创建时间
+     */
+    private LocalDateTime createdTime;
+    /**
+     * 更新时间
+     */
+    private LocalDateTime updatedTime;
 
     public static CarSeriesEntity create(
             SeriesCode seriesCode,

@@ -97,4 +97,19 @@ public class EditDraftRepository implements IEditDraftRepository {
         return editDraftDao.updateStatus(draftId, Status.DISABLED) > 0;
     }
 
+    @Override
+    public EditDraftEntity findById(Long draftId) {
+        EditDraftPO po = editDraftDao.selectById(draftId);
+        return EditDraftConverter.toEntity(po);
+    }
+
+    @Override
+    public List<EditDraftEntity> findByIds(List<Long> draftIds) {
+        if (draftIds == null || draftIds.isEmpty()) {
+            return List.of();
+        }
+        List<EditDraftPO> pos = editDraftDao.selectByIds(draftIds);
+        return EditDraftConverter.toEntityList(pos);
+    }
+
 }

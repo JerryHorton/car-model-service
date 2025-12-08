@@ -25,37 +25,37 @@ public class WorkHourCreateFromTemplateRequestDTO {
      */
     @NotBlank(message = "主工时代码不能为空")
     private String mainCode;
-
+    
     /**
      * 主工时描述
      */
     private String mainDescription;
-
+    
     /**
      * 主工时类型（固定为"MAIN"）
      */
     @NotBlank(message = "主工时类型不能为空")
     private String mainType;
-
+    
     /**
      * 子工时列表
      */
     @NotEmpty(message = "子工时列表不能为空")
     @Valid
     private List<SubWorkHourTemplateDTO> subWorkHours;
-
-    /**
-     * 备件ID
-     */
-    @NotNull(message = "备件ID不能为空")
-    private Long partId;
-
+    
     /**
      * 用法ID
      */
     @NotNull(message = "用法ID不能为空")
     private Long usageId;
-
+    
+    /**
+     * 备件ID
+     */
+    @NotNull(message = "备件ID不能为空")
+    private Long partId;
+    
     /**
      * 创建人
      */

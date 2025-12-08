@@ -11,8 +11,6 @@ import cn.cug.sxy.domain.structure.model.valobj.StructureInstancePageVO;
 import cn.cug.sxy.infrastructure.dao.converter.InstanceStructureConverter;
 import cn.cug.sxy.infrastructure.dao.IInstanceStructureDao;
 import cn.cug.sxy.infrastructure.dao.po.InstanceStructurePO;
-import cn.cug.sxy.infrastructure.redis.IRedisService;
-import cn.cug.sxy.types.common.Constants;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import org.springframework.stereotype.Repository;
@@ -32,13 +30,10 @@ import java.util.Optional;
 public class InstanceRepository extends AbstractRepository implements IInstanceRepository {
 
     private final IInstanceStructureDao instanceStructureDao;
-    private final IRedisService redisService;
 
     public InstanceRepository(
-            IInstanceStructureDao instanceStructureDao,
-            IRedisService redisService) {
+            IInstanceStructureDao instanceStructureDao) {
         this.instanceStructureDao = instanceStructureDao;
-        this.redisService = redisService;
     }
 
     @Override
@@ -52,7 +47,6 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         if (po.getId() != null && instance.getId() == null) {
             instance.setId(new InstanceId(po.getId()));
         }
-        clearCacheOnSave(instance);
 
         return instance;
     }
@@ -62,8 +56,6 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         if (instance == null || instance.getId() == null) {
             return 0;
         }
-        // 清除缓存
-        clearCacheOnUpdate(instance);
         InstanceStructurePO po = InstanceStructureConverter.toPO(instance);
 
         return instanceStructureDao.update(po);
@@ -77,14 +69,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         InstanceStructurePO instanceStructurePOReq = new InstanceStructurePO();
         instanceStructurePOReq.setId(instanceId.getId());
         instanceStructurePOReq.setStatus(status.getCode());
-        int result = instanceStructureDao.updateStatus(instanceStructurePOReq);
-        // 更新缓存
-        if (result > 0) {
-            redisService.remove(getInstanceByIdCacheKey(instanceId.getId()));
-            clearRelationCache(instanceId);
-        }
-
-        return result;
+        return instanceStructureDao.updateStatus(instanceStructurePOReq);
     }
 
     @Override
@@ -95,14 +80,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         InstanceStructurePO instanceStructurePOReq = new InstanceStructurePO();
         instanceStructurePOReq.setId(instanceId.getId());
         instanceStructurePOReq.setIsPublished(isPublished);
-        int result = instanceStructureDao.updatePublishStatus(instanceStructurePOReq);
-        // 清除缓存
-        if (result > 0) {
-            redisService.remove(getInstanceByIdCacheKey(instanceId.getId()));
-            clearRelationCache(instanceId);
-        }
-
-        return result;
+        return instanceStructureDao.updatePublishStatus(instanceStructurePOReq);
     }
 
     @Override
@@ -110,8 +88,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         if (instanceId == null) {
             return Optional.empty();
         }
-        InstanceStructurePO instanceStructurePO = getDataFromCacheOrDB(getInstanceByIdCacheKey(instanceId.getId()), () ->
-                instanceStructureDao.selectById(instanceId.getId()));
+        InstanceStructurePO instanceStructurePO = instanceStructureDao.selectById(instanceId.getId());
         if (instanceStructurePO == null) {
             return Optional.empty();
         }
@@ -125,8 +102,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         if (instanceCode == null) {
             return Collections.emptyList();
         }
-        List<InstanceStructurePO> instanceStructurePOList = getDataFromCacheOrDB(getInstanceByCodeCacheKey(instanceCode.getCode()), () ->
-                instanceStructureDao.selectByInstanceCode(instanceCode.getCode()));
+        List<InstanceStructurePO> instanceStructurePOList = instanceStructureDao.selectByInstanceCode(instanceCode.getCode());
         if (instanceStructurePOList == null || instanceStructurePOList.isEmpty()) {
             return Collections.emptyList();
         }
@@ -142,8 +118,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         InstanceStructurePO instanceStructurePOReq = new InstanceStructurePO();
         instanceStructurePOReq.setInstanceCode(instanceCode.getCode());
         instanceStructurePOReq.setVersion(version);
-        InstanceStructurePO instanceStructurePO = getDataFromCacheOrDB(getInstanceByCodeAndVersionCacheKey(instanceCode.getCode(), version), () ->
-                instanceStructureDao.selectByInstanceCodeAndVersion(instanceStructurePOReq));
+        InstanceStructurePO instanceStructurePO = instanceStructureDao.selectByInstanceCodeAndVersion(instanceStructurePOReq);
         if (instanceStructurePO == null) {
             return Optional.empty();
         }
@@ -157,8 +132,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         if (seriesId == null) {
             return Collections.emptyList();
         }
-        List<InstanceStructurePO> poList = getDataFromCacheOrDB(getInstanceBySeriesIdCacheKey(seriesId.getId()), () ->
-                instanceStructureDao.selectBySeriesId(seriesId.getId()));
+        List<InstanceStructurePO> poList = instanceStructureDao.selectBySeriesId(seriesId.getId());
         if (poList == null || poList.isEmpty()) {
             return Collections.emptyList();
         }
@@ -221,7 +195,7 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
 
     @Override
     public List<StructureInstanceEntity> findAll() {
-        List<InstanceStructurePO> poList = getDataFromCacheOrDB(getInstanceAllCacheKey(), instanceStructureDao::selectAll);
+        List<InstanceStructurePO> poList = instanceStructureDao.selectAll();
         if (poList == null || poList.isEmpty()) {
             return Collections.emptyList();
         }
@@ -257,72 +231,6 @@ public class InstanceRepository extends AbstractRepository implements IInstanceR
         instanceStructurePOReq.setVersion(version);
 
         return instanceStructureDao.countByInstanceCodeAndVersion(instanceStructurePOReq) > 0;
-    }
-
-    /**
-     * 保存时清除相关缓存
-     */
-    private void clearCacheOnSave(StructureInstanceEntity instance) {
-        if (instance == null) {
-            return;
-        }
-        clearRelationCache(instance.getId());
-    }
-
-    /**
-     * 更新时清除相关缓存
-     */
-    private void clearCacheOnUpdate(StructureInstanceEntity instance) {
-        if (instance == null || instance.getId() == null) {
-            return;
-        }
-        redisService.remove(getInstanceByIdCacheKey(instance.getId().getId()));
-        clearRelationCache(instance.getId());
-    }
-
-    private void clearRelationCache(InstanceId instanceId) {
-        redisService.remove(getInstanceAllCacheKey());
-        // 查找需要清理的其他缓存
-        Optional<StructureInstanceEntity> entity = findById(instanceId);
-        entity.ifPresent(e -> {
-            if (e.getSeriesId() != null) {
-                redisService.remove(getInstanceBySeriesIdCacheKey(e.getSeriesId().getId()));
-            }
-            if (e.getModelId() != null) {
-                redisService.remove(getInstanceByModelIdCacheKey(e.getModelId().getId()));
-            }
-            if (e.getInstanceCode() != null) {
-                redisService.remove(getInstanceByCodeCacheKey(e.getInstanceCode().getCode()));
-                if (e.getVersion() != null) {
-                    redisService.remove(getInstanceByCodeAndVersionCacheKey(
-                            e.getInstanceCode().getCode(), e.getVersion()));
-                }
-            }
-        });
-    }
-
-    private String getInstanceByIdCacheKey(Long id) {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_BY_ID_KEY + id;
-    }
-
-    private String getInstanceByCodeCacheKey(String instanceCode) {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_BY_CODE_KEY + instanceCode;
-    }
-
-    private String getInstanceByCodeAndVersionCacheKey(String instanceCode, String version) {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_BY_CODE_VERSION_KEY + instanceCode + Constants.UNDERLINE + version;
-    }
-
-    private String getInstanceAllCacheKey() {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_ALL_KEY;
-    }
-
-    private String getInstanceBySeriesIdCacheKey(Long id) {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_BY_SERIES_ID_KEY + id;
-    }
-
-    private String getInstanceByModelIdCacheKey(Long id) {
-        return Constants.RedisKey.INSTANCE_STRUCTURE_BY_MODEL_ID_KEY + id;
     }
 
 }

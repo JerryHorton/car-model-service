@@ -209,6 +209,14 @@ public interface IInstanceService {
     boolean disableInstance(InstanceId instanceId);
 
     /**
+     * 恢复实例（将DELETED状态恢复为ENABLED）
+     *
+     * @param instanceId 实例ID
+     * @return 是否恢复成功
+     */
+    boolean restoreInstance(InstanceId instanceId);
+
+    /**
      * 发布实例
      *
      * @param instanceId    实例ID

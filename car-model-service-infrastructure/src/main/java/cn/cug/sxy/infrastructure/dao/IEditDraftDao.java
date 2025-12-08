@@ -104,4 +104,20 @@ public interface IEditDraftDao {
      */
     int updateNewContent(@Param("targetId") Long targetId, @Param("scopeId") String scopeId, @Param("sessionId") Long sessionId, @Param("newContent") String newContent);
 
+    /**
+     * 根据草稿ID查询草稿
+     *
+     * @param draftId 草稿ID
+     * @return 编辑草稿PO
+     */
+    EditDraftPO selectById(@Param("draftId") Long draftId);
+
+    /**
+     * 根据草稿ID列表批量查询草稿
+     *
+     * @param draftIds 草稿ID列表
+     * @return 编辑草稿PO列表
+     */
+    List<EditDraftPO> selectByIds(@Param("draftIds") List<Long> draftIds);
+
 }

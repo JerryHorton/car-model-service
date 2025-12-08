@@ -107,14 +107,6 @@ public interface IWorkHourService {
     Response<WorkHourDraftPageVO> queryWorkHourDraft(EditDraftQueryRequestDTO requestDTO);
 
     /**
-     * 根据备件ID查询工时树列表
-     *
-     * @param partId 备件ID
-     * @return 工时树列表
-     */
-    Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(Long partId);
-
-    /**
      * 启用工时
      *
      * @param workHourId 工时ID
@@ -145,5 +137,13 @@ public interface IWorkHourService {
      * @return 创建的工时树
      */
     Response<WorkHourTreeVO> createWorkHourTreeFromTemplate(WorkHourCreateFromTemplateRequestDTO requestDTO);
+
+    /**
+     * 根据备件ID查询工时树列表
+     *
+     * @param partId 备件ID
+     * @return 工时树列表
+     */
+    Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(Long partId);
 
 } 

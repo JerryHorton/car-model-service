@@ -2,9 +2,6 @@ package cn.cug.sxy.infrastructure.adapter.repository;
 
 import cn.cug.sxy.domain.structure.adapter.repository.ITemplateRepository;
 import cn.cug.sxy.domain.structure.model.entity.StructureTemplateEntity;
-import cn.cug.sxy.domain.structure.model.valobj.NodeType;
-import cn.cug.sxy.infrastructure.dao.ISystemCategoryDao;
-import cn.cug.sxy.infrastructure.dao.ISystemGroupDao;
 import cn.cug.sxy.types.enums.Status;
 import cn.cug.sxy.domain.structure.model.valobj.StructureTemplatePageVO;
 import cn.cug.sxy.domain.structure.model.valobj.TemplateCode;
@@ -53,8 +50,6 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (po.getId() != null && template.getId() == null) {
             template.setId(new TemplateId(po.getId()));
         }
-        // 清除相关缓存
-        clearCacheOnSave(template);
     }
 
     @Override
@@ -62,8 +57,6 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (template == null || template.getId() == null) {
             return 0;
         }
-        // 清除相关缓存
-        clearCacheOnUpdate(template);
         TemplateStructurePO po = TemplateStructureConverter.toPO(template);
 
         return templateStructureDao.update(po);
@@ -78,14 +71,7 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         TemplateStructurePO templateStructurePOReq = new TemplateStructurePO();
         templateStructurePOReq.setId(templateId.getId());
         templateStructurePOReq.setStatus(status.getCode());
-        int result = templateStructureDao.updateStatus(templateStructurePOReq);
-        // 清除相关缓存
-        if (result > 0) {
-            redisService.remove(getTemplateByIdCacheKey(templateId.getId()));
-            clearRelationCache(templateId);
-        }
-
-        return result;
+        return templateStructureDao.updateStatus(templateStructurePOReq);
     }
 
     @Override
@@ -93,8 +79,7 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (templateId == null) {
             return Optional.empty();
         }
-        String cacheKey = getTemplateByIdCacheKey(templateId.getId());
-        TemplateStructurePO templateStructurePO = getDataFromCacheOrDB(cacheKey, () -> templateStructureDao.selectById(templateId.getId()));
+        TemplateStructurePO templateStructurePO = templateStructureDao.selectById(templateId.getId());
         if (templateStructurePO == null) {
             return Optional.empty();
         }
@@ -121,11 +106,10 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (templateCode == null || version == null) {
             return Optional.empty();
         }
-        String cacheKey = getTemplateByCodeAndVersionCacheKey(templateCode.getCode(), version);
         TemplateStructurePO templateStructurePOReq = new TemplateStructurePO();
         templateStructurePOReq.setTemplateCode(templateCode.getCode());
         templateStructurePOReq.setVersion(version);
-        TemplateStructurePO templateStructurePO = getDataFromCacheOrDB(cacheKey, () -> templateStructureDao.selectByTemplateCodeAndVersion(templateStructurePOReq));
+        TemplateStructurePO templateStructurePO = templateStructureDao.selectByTemplateCodeAndVersion(templateStructurePOReq);
         if (templateStructurePO == null) {
             return Optional.empty();
         }
@@ -139,8 +123,7 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (templateCode == null) {
             return Optional.empty();
         }
-        String cacheKey = getTemplateByCodeCacheKey(templateCode.getCode());
-        TemplateStructurePO templateStructurePO = getDataFromCacheOrDB(cacheKey, () -> templateStructureDao.selectLatestVersionByCode(templateCode.getCode()));
+        TemplateStructurePO templateStructurePO = templateStructureDao.selectLatestVersionByCode(templateCode.getCode());
         if (templateStructurePO == null) {
             return Optional.empty();
         }
@@ -151,8 +134,7 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
 
     @Override
     public List<StructureTemplateEntity> findAll() {
-        String cacheKey = getTemplateAllCacheKey();
-        List<TemplateStructurePO> templateStructurePOList = getDataFromCacheOrDB(cacheKey, templateStructureDao::selectAll);
+        List<TemplateStructurePO> templateStructurePOList = templateStructureDao.selectAll();
         if (templateStructurePOList == null || templateStructurePOList.isEmpty()) {
             return Collections.emptyList();
         }
@@ -245,9 +227,6 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         if (templateId == null) {
             return 0;
         }
-        // 先清除相关缓存
-        clearRelationCache(templateId);
-
         return templateStructureDao.deleteById(templateId.getId());
     }
 
@@ -297,61 +276,5 @@ public class TemplateRepository extends AbstractRepository implements ITemplateR
         return templateStructureDao.updateCurrentEditor(templateId.getId(), editor);
     }
 
-    /**
-     * 保存时清除相关缓存
-     */
-    private void clearCacheOnSave(StructureTemplateEntity template) {
-        if (template == null || template.getId() == null) {
-            return;
-        }
-        clearRelationCache(template.getId());
-    }
-
-    /**
-     * 更新时清除相关缓存
-     */
-    private void clearCacheOnUpdate(StructureTemplateEntity template) {
-        if (template == null || template.getId() == null) {
-            return;
-        }
-        redisService.remove(getTemplateByIdCacheKey(template.getId().getId()));
-        clearRelationCache(template.getId());
-    }
-
-    /**
-     * 清除缓存
-     *
-     * @param templateId 模板ID
-     */
-    private void clearRelationCache(TemplateId templateId) {
-        redisService.remove(getTemplateAllCacheKey());
-        // 查找需要清理的其他缓存
-        Optional<StructureTemplateEntity> entity = findById(templateId);
-        entity.ifPresent(e -> {
-            if (e.getTemplateCode() != null) {
-                redisService.remove(getTemplateByCodeCacheKey(e.getTemplateCode().getCode()));
-                if (e.getVersion() != null) {
-                    redisService.remove(getTemplateByCodeAndVersionCacheKey(
-                            e.getTemplateCode().getCode(), e.getVersion()));
-                }
-            }
-        });
-    }
-
-    private String getTemplateByIdCacheKey(Long id) {
-        return Constants.RedisKey.TEMPLATE_STRUCTURE_BY_ID_KEY + id;
-    }
-
-    private String getTemplateByCodeCacheKey(String templateCode) {
-        return Constants.RedisKey.TEMPLATE_STRUCTURE_BY_CODE_KEY + templateCode;
-    }
-
-    private String getTemplateByCodeAndVersionCacheKey(String templateCode, String version) {
-        return Constants.RedisKey.TEMPLATE_STRUCTURE_BY_CODE_VERSION_KEY + templateCode + Constants.UNDERLINE + version;
-    }
-
-    private String getTemplateAllCacheKey() {
-        return Constants.RedisKey.TEMPLATE_STRUCTURE_ALL_KEY;
-    }
 
 }

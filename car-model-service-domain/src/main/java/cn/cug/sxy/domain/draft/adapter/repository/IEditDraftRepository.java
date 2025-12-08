@@ -98,4 +98,20 @@ public interface IEditDraftRepository {
      */
     boolean disableByDraftId(Long draftId);
 
+    /**
+     * 根据草稿ID查询草稿
+     *
+     * @param draftId 草稿ID
+     * @return 草稿实体
+     */
+    EditDraftEntity findById(Long draftId);
+
+    /**
+     * 根据草稿ID列表批量查询草稿（只查询可用状态的）
+     *
+     * @param draftIds 草稿ID列表
+     * @return 草稿实体列表
+     */
+    List<EditDraftEntity> findByIds(List<Long> draftIds);
+
 }

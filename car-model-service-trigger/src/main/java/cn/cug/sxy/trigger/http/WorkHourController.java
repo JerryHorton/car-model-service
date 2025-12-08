@@ -7,7 +7,6 @@ import cn.cug.sxy.api.vo.*;
 import cn.cug.sxy.domain.draft.service.EditDraftService;
 import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
 import cn.cug.sxy.domain.draft.service.merge.WorkHourDraftMerge;
-import cn.cug.sxy.domain.part.model.valobj.PartId;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourBatchUploadResultEntity;
 import cn.cug.sxy.domain.workhour.model.entity.WorkHourEntity;
 import cn.cug.sxy.domain.workhour.model.valobj.SubWorkHourTemplateInfo;
@@ -316,26 +315,6 @@ public class WorkHourController implements IWorkHourService {
         );
     }
 
-    @RequestMapping(value = "query_by_part", method = RequestMethod.GET)
-    @Override
-    public Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(@RequestParam Long partId) {
-        log.info("根据备件ID查询工时树列表 partId={}", partId);
-
-        return ControllerHelper.execute(() -> {
-            List<WorkHourEntity> workHourEntities = workHourQueryService.getWorkHourTreeByPartId(
-                    new PartId(partId));
-            // 合并草稿
-            List<WorkHourEntity> mergedWorkHourEntities = workHourDraftMerge.mergeList(workHourEntities);
-            // 转换为VO列表
-            List<WorkHourTreeVO> workHourTreeVOs = mergedWorkHourEntities.stream()
-                    .map(toVOConverter::convertToWorkHourTreeVO)
-                    .collect(Collectors.toList());
-            log.info("根据备件ID查询工时树列表成功 partId={}, 数量={}", partId, workHourTreeVOs.size());
-
-            return workHourTreeVOs;
-        }, "根据备件ID查询工时树列表 partId=" + partId);
-    }
-
     @RequestMapping(value = "enable", method = RequestMethod.POST)
     @Override
     public Response<Boolean> enableWorkHour(@RequestParam Long workHourId) {
@@ -376,9 +355,8 @@ public class WorkHourController implements IWorkHourService {
     @RequestMapping(value = "create_from_template", method = RequestMethod.POST)
     @Override
     public Response<WorkHourTreeVO> createWorkHourTreeFromTemplate(@RequestBody @Valid WorkHourCreateFromTemplateRequestDTO requestDTO) {
-        log.info("从模板创建工时树 mainCode={}, partId={}, usageId={}, creator={}, subWorkHoursCount={}",
-                requestDTO.getMainCode(), requestDTO.getPartId(),
-                requestDTO.getUsageId(),
+        log.info("从模板创建工时树 mainCode={}, usageId={}, partId={}, creator={}, subWorkHoursCount={}",
+                requestDTO.getMainCode(), requestDTO.getUsageId(), requestDTO.getPartId(),
                 requestDTO.getCreator(), requestDTO.getSubWorkHours().size());
 
         return ControllerHelper.execute(() -> {
@@ -391,23 +369,46 @@ public class WorkHourController implements IWorkHourService {
                             dto.getStepOrder()
                     ))
                     .collect(Collectors.toList());
+
             // 调用领域服务
             WorkHourEntity workHourEntity = workHourCommandService.createWorkHourTreeFromTemplateDraft(
                     requestDTO.getMainCode(),
                     requestDTO.getMainDescription(),
                     subWorkHourInfos,
-                    requestDTO.getPartId(),
                     requestDTO.getUsageId(),
                     CurrentUserContext.sessionId(),
                     CurrentUserContext.scopeId(),
                     requestDTO.getCreator()
             );
+
             // 转换为VO（需要合并草稿）
+            workHourEntity = workHourDraftMerge.merge(workHourEntity);
             WorkHourTreeVO workHourTreeVO = toVOConverter.convertToWorkHourTreeVO(workHourEntity);
+
             log.info("从模板创建工时树成功 mainCode={}", requestDTO.getMainCode());
 
             return workHourTreeVO;
         }, "从模板创建工时树 mainCode=" + requestDTO.getMainCode());
+    }
+
+    @RequestMapping(value = "query_by_part", method = RequestMethod.GET)
+    @Override
+    public Response<List<WorkHourTreeVO>> queryWorkHourTreesByPartId(@RequestParam Long partId) {
+        log.info("根据备件ID查询工时树列表 partId={}", partId);
+
+        return ControllerHelper.execute(() -> {
+            List<WorkHourEntity> workHourEntities = workHourQueryService.getWorkHourTreeByPartId(
+                    new cn.cug.sxy.domain.part.model.valobj.PartId(partId));
+            // 合并草稿
+            List<WorkHourEntity> mergedWorkHourEntities = workHourDraftMerge.mergeList(workHourEntities);
+            // 转换为VO列表
+            List<WorkHourTreeVO> workHourTreeVOs = mergedWorkHourEntities.stream()
+                    .map(toVOConverter::convertToWorkHourTreeVO)
+                    .collect(Collectors.toList());
+            log.info("根据备件ID查询工时树列表成功 partId={}, 数量={}", partId, workHourTreeVOs.size());
+
+            return workHourTreeVOs;
+        }, "根据备件ID查询工时树列表 partId=" + partId);
     }
 
 } 

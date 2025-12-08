@@ -1,6 +1,5 @@
 package cn.cug.sxy.infrastructure.dao;
 
-import cn.cug.sxy.infrastructure.dao.po.PartHourPO;
 import cn.cug.sxy.infrastructure.dao.po.WorkHourPO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -132,13 +131,5 @@ public interface IWorkHourDao {
      * @return 工时PO列表
      */
     List<WorkHourPO> selectMainWorkHoursByCondition(@Param("usageId") Long usageId, @Param("status") String status, @Param("codeKeyword") String codeKeyword);
-
-    /**
-     * 根据备件ID查询主工时记录列表
-     *
-     * @param partId 备件ID
-     * @return 工时PO列表
-     */
-    List<WorkHourPO> selectMainByPartId(@Param("partId") Long partId);
 
 }

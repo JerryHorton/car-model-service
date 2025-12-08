@@ -202,12 +202,36 @@ public interface IInstanceNodeRepository {
     int deleteByInstanceId(InstanceId instanceId);
 
     /**
+     * 根据实例ID恢复所有节点（将DELETED状态恢复为ENABLED）
+     *
+     * @param instanceId 实例ID
+     * @return 恢复的记录数
+     */
+    int restoreByInstanceId(InstanceId instanceId);
+
+    /**
      * 删除节点及其子树
      *
      * @param nodeId 节点ID
      * @return 删除的记录数
      */
     int deleteSubTree(InstanceNodeId nodeId);
+
+    /**
+     * 物理删除节点（仅用于DRAFT版本的实例）
+     *
+     * @param nodeId 节点ID
+     * @return 删除的记录数
+     */
+    int physicalDeleteById(InstanceNodeId nodeId);
+
+    /**
+     * 根据节点路径前缀物理删除节点及其子树（仅用于DRAFT版本的实例）
+     *
+     * @param nodePath 节点路径前缀
+     * @return 删除的记录数
+     */
+    int physicalDeleteByNodePathStartWith(String nodePath);
 
     /**
      * 查询节点的子节点数量

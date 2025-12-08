@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cug.sxy.infrastructure.dao.IInstanceActiveVersionDao">
+
+    <resultMap id="dataMap" type="cn.cug.sxy.infrastructure.dao.po.InstanceActiveVersionPO">
+        <id column="id" property="id"/>
+        <result column="instance_code" property="instanceCode"/>
+        <result column="active_instance_id" property="activeInstanceId"/>
+        <result column="active_version" property="activeVersion"/>
+        <result column="creator" property="creator"/>
+        <result column="created_time" property="createdTime"/>
+        <result column="updated_time" property="updatedTime"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,
+        instance_code,
+        active_instance_id,
+        active_version,
+        creator,
+        created_time,
+        updated_time
+    </sql>
+
+    <insert id="insert" parameterType="cn.cug.sxy.infrastructure.dao.po.InstanceActiveVersionPO" useGeneratedKeys="true"
+            keyProperty="id">
+        INSERT INTO instance_active_version (instance_code, active_instance_id, active_version, creator, created_time, updated_time)
+        VALUES (#{instanceCode}, #{activeInstanceId}, #{activeVersion}, #{creator}, NOW(), NOW())
+    </insert>
+
+    <update id="update" parameterType="cn.cug.sxy.infrastructure.dao.po.InstanceActiveVersionPO">
+        UPDATE instance_active_version
+        SET active_instance_id = #{activeInstanceId},
+            active_version = #{activeVersion},
+            updated_time = NOW()
+        WHERE instance_code = #{instanceCode}
+    </update>
+
+    <select id="selectByInstanceCode" resultMap="dataMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM instance_active_version
+        WHERE instance_code = #{instanceCode}
+    </select>
+
+    <select id="selectByInstanceId" resultMap="dataMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM instance_active_version
+        WHERE active_instance_id = #{instanceId}
+    </select>
+
+    <delete id="deleteByInstanceCode">
+        DELETE FROM instance_active_version
+        WHERE instance_code = #{instanceCode}
+    </delete>
+
+</mapper>
+

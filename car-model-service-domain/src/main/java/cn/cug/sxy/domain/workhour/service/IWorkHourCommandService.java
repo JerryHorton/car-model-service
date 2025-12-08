@@ -191,8 +191,7 @@ public interface IWorkHourCommandService {
      * @param mainCode 主工时代码
      * @param mainDescription 主工时描述
      * @param subWorkHourInfos 子工时信息列表（领域对象）
-     * @param partId 备件ID
-     * @param usageId 用法ID
+     * @param usageId 用法ID（备件ID）
      * @param sessionId 会话ID
      * @param scopeId 作用域ID
      * @param creator 创建人
@@ -202,7 +201,6 @@ public interface IWorkHourCommandService {
             String mainCode,
             String mainDescription,
             List<SubWorkHourTemplateInfo> subWorkHourInfos,
-            Long partId,
             Long usageId,
             Long sessionId,
             String scopeId,

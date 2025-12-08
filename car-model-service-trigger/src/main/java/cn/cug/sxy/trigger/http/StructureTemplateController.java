@@ -5,7 +5,6 @@ import cn.cug.sxy.api.dto.*;
 import cn.cug.sxy.api.response.Response;
 import cn.cug.sxy.api.vo.*;
 import cn.cug.sxy.domain.draft.service.context.CurrentUserContext;
-import cn.cug.sxy.domain.draft.service.merge.TemplateNodeDraftMerge;
 import cn.cug.sxy.domain.structure.model.entity.StructureTemplateEntity;
 import cn.cug.sxy.domain.structure.model.entity.StructureTemplateNodeEntity;
 import cn.cug.sxy.domain.structure.model.valobj.*;
@@ -20,7 +19,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * @version 1.0
@@ -36,16 +39,13 @@ import java.util.*;
 public class StructureTemplateController implements IStructureTemplateService {
 
     private final ITemplateService templateService;
-    private final TemplateNodeDraftMerge templateNodeDraftMerge;
-    private final cn.cug.sxy.domain.draft.service.merge.TemplateDraftMerge templateDraftMerge;
+    private final cn.cug.sxy.domain.structure.service.ITemplateVersionService templateVersionService;
 
     public StructureTemplateController(
             ITemplateService templateService,
-            TemplateNodeDraftMerge templateNodeDraftMerge,
-            cn.cug.sxy.domain.draft.service.merge.TemplateDraftMerge templateDraftMerge) {
+            cn.cug.sxy.domain.structure.service.ITemplateVersionService templateVersionService) {
         this.templateService = templateService;
-        this.templateNodeDraftMerge = templateNodeDraftMerge;
-        this.templateDraftMerge = templateDraftMerge;
+        this.templateVersionService = templateVersionService;
     }
 
     @RequestMapping(value = "create", method = RequestMethod.POST)
@@ -60,13 +60,13 @@ public class StructureTemplateController implements IStructureTemplateService {
                 templateCode, templateName, templateDesc, version, creator);
 
         return ControllerHelper.execute(() -> {
-            // 1.创建模版（草稿模式）
-            StructureTemplateEntity template = templateService.createTemplateWithDraft(
+            // 1.创建模版
+            StructureTemplateEntity template = templateService.createTemplate(
                     new TemplateCode(templateCode),
                     templateName,
                     templateDesc,
                     version,
-                    CurrentUserContext.username()
+                    creator
             );
             // 2. 批量创建节点
             if (requestDTO.getNodes() != null && !requestDTO.getNodes().isEmpty()) {
@@ -115,12 +115,6 @@ public class StructureTemplateController implements IStructureTemplateService {
                     pageNo,
                     pageSize
             );
-            // 合并草稿
-            List<StructureTemplateEntity> mergedTemplateEntities =
-                    templateDraftMerge.mergeList(templatePage.getTemplates());
-            List<TemplateBaseVO> templateBaseVOS = mergedTemplateEntities.stream()
-                    .map(ToVOConverter::convertToTemplateBaseVO)
-                    .toList();
             log.info("查询车型结构树模版列表成功 templateCode={}, status={}, pageNo={}, pageSize={}, total={}",
                     templateCode, status, pageNo, pageSize, templatePage.getTotal());
 
@@ -129,25 +123,29 @@ public class StructureTemplateController implements IStructureTemplateService {
                     .pageSize(pageSize)
                     .total(templatePage.getTotal())
                     .totalPages(templatePage.getTotalPages())
-                    .templates(templateBaseVOS)
+                    .templates(templatePage.getTemplates().stream()
+                            .map(ToVOConverter::convertToTemplateBaseVO)
+                            .collect(Collectors.toList()))
                     .build();
         }, "查询车型结构树模版列表");
     }
 
-    @RequestMapping(value = "edit_template_status", method = RequestMethod.POST)
+    @RequestMapping(value = "edit_status", method = RequestMethod.POST)
     @Override
     public Response<Boolean> editTemplateStatus(@RequestBody @Valid TemplateEditStatusRequestDTO requestDTO) {
         Long templateId = requestDTO.getTemplateId();
         Status status = Status.fromCode(requestDTO.getStatus());
-        log.info("编辑车型结构树模版状态（草稿） templateId={}, status={}", templateId, status);
+        log.info("编辑车型结构树模版状态 templateId={}, status={}", templateId, status);
 
         return ControllerHelper.executeWithFailureData(() -> {
             if (templateId == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
-            // 使用草稿模式更新模板状态
-            boolean updated = templateService.editTemplateStatusWithDraft(new TemplateId(templateId), status);
-            log.info("更新车型结构树模版状态草稿成功 templateId={}, updated={}", templateId, updated);
+            // 更新模板状态
+            boolean updated = status == Status.ENABLED 
+                    ? templateService.enableTemplate(new TemplateId(templateId))
+                    : templateService.disableTemplate(new TemplateId(templateId));
+            log.info("更新车型结构树模版状态成功 templateId={}, status={}, updated={}", templateId, status, updated);
 
             return updated;
         }, "更新车型结构树模版状态 templateId=" + templateId, false);
@@ -177,24 +175,23 @@ public class StructureTemplateController implements IStructureTemplateService {
 
     @RequestMapping(value = "create_new_version", method = RequestMethod.POST)
     @Override
-    public Response<TemplateBaseVO> createNewVersion(@RequestBody @Valid TemplateNewVersionRequestDTO requestDTO) {
+    public Response<TemplateDetailVO> createNewVersion(@RequestBody @Valid TemplateNewVersionRequestDTO requestDTO) {
         Long templateId = requestDTO.getTemplateId();
         String newVersion = requestDTO.getNewVersion();
         String creator = requestDTO.getCreator();
-        log.info("创建车型结构树模版新版本（草稿） templateId={}, newVersion={}, creator={}",
+        log.info("创建车型结构树模版新版本 templateId={}, newVersion={}, creator={}",
                 templateId, newVersion, creator);
 
         return ControllerHelper.execute(() -> {
-            // 使用草稿模式创建新版本
-            StructureTemplateEntity newTemplate = templateService.createNewVersionWithDraft(
+            // 使用版本服务创建新版本（自动复制节点）
+            StructureTemplateEntity newTemplate = templateVersionService.createNewVersion(
                     new TemplateId(templateId),
-                    requestDTO.getNewVersion(),
-                    requestDTO.getCreator()
+                    creator
             );
-            TemplateBaseVO templateBaseVO = ToVOConverter.convertToTemplateBaseVO(newTemplate);
-            log.info("创建车型结构树模版新版本草稿成功 templateId={} newVersion={} creator={}",
-                    templateId, newVersion, creator);
-            return templateBaseVO;
+            TemplateDetailVO templateDetail = getTemplateDetail(newTemplate.getId());
+            log.info("创建车型结构树模版新版本成功 templateId={} newVersion={} creator={}",
+                    templateId, newTemplate.getVersion(), creator);
+            return templateDetail;
         }, "创建车型结构树模版新版本 templateId=" + templateId);
     }
 
@@ -203,11 +200,16 @@ public class StructureTemplateController implements IStructureTemplateService {
     public Response<TemplateNodeVO> addNode(@RequestBody @Valid TemplateAddNodeRequestDTO requestDTO) {
         Long templateId = requestDTO.getTemplateId();
         String nodeName = requestDTO.getNodeName();
-        log.info("添加车型结构树模版节点（草稿） templateId={}, nodeName={}", templateId, nodeName);
+        log.info("添加车型结构树模版节点 templateId={}, nodeName={}", templateId, nodeName);
 
         return ControllerHelper.execute(() -> {
-            // 使用草稿模式创建节点
-            StructureTemplateNodeEntity createdNode = templateService.createNodeWithDraft(
+            // 检查是否是启用版本
+            if (templateVersionService.isActiveVersion(new TemplateId(templateId))) {
+                throw new AppException("不能修改当前启用版本，请先创建新版本进行编辑");
+            }
+
+            // 创建节点
+            StructureTemplateNodeEntity createdNode = templateService.addNode(
                     new TemplateId(templateId),
                     requestDTO.getParentNodeId() == null ? null : new TemplateNodeId(requestDTO.getParentNodeId()),
                     requestDTO.getNodeName(),
@@ -215,12 +217,10 @@ public class StructureTemplateController implements IStructureTemplateService {
                     requestDTO.getNodeType(),
                     requestDTO.getOriginId(),
                     requestDTO.getSortOrder(),
-                    CurrentUserContext.username(),
-                    CurrentUserContext.sessionId(),
-                    CurrentUserContext.scopeId()
+                    CurrentUserContext.username()
             );
 
-            log.info("添加车型结构树模版节点草稿成功 templateId={}, nodeName={}", templateId, nodeName);
+            log.info("添加车型结构树模版节点成功 templateId={}, nodeName={}", templateId, nodeName);
             return ToVOConverter.convertToNodeVO(createdNode);
         }, "添加车型结构树模版节点 templateId=" + templateId);
     }
@@ -229,17 +229,26 @@ public class StructureTemplateController implements IStructureTemplateService {
     @Override
     public Response<Boolean> moveNode(@RequestBody @Valid TemplateMoveNodeRequestDTO requestDTO) {
         Long nodeId = requestDTO.getNodeId();
+        Long newParentId = requestDTO.getNewParentId();
         Integer sortOrder = requestDTO.getSortOrder();
-        log.info("移动车型结构树模版节点（草稿） nodeId={}, sortOrder={}", nodeId, sortOrder);
+        log.info("移动车型结构树模版节点 nodeId={}, newParentId={}, sortOrder={}", nodeId, newParentId, sortOrder);
 
         return ControllerHelper.executeWithFailureData(() -> {
-            boolean success = templateService.adjustNodeSortOrderWithDraft(
+            // 检查节点所属模板是否是启用版本
+            StructureTemplateNodeEntity node = templateService.findNodeById(new TemplateNodeId(nodeId));
+            if (node == null) {
+                throw new AppException("节点不存在");
+            }
+            if (templateVersionService.isActiveVersion(node.getTemplateId())) {
+                throw new AppException("不能修改当前启用版本，请先创建新版本进行编辑");
+            }
+
+            boolean success = templateService.moveNode(
                     new TemplateNodeId(nodeId),
-                    sortOrder,
-                    CurrentUserContext.sessionId(),
-                    CurrentUserContext.scopeId()
+                    newParentId == null ? null : new TemplateNodeId(newParentId),
+                    sortOrder
             );
-            log.info("移动车型结构树模版节点草稿成功 nodeId={}, sortOrder={}", nodeId, sortOrder);
+            log.info("移动车型结构树模版节点成功 nodeId={}, newParentId={}, sortOrder={}", nodeId, newParentId, sortOrder);
 
             return success;
         }, "移动车型结构树模版节点 nodeId=" + nodeId, false);
@@ -248,55 +257,91 @@ public class StructureTemplateController implements IStructureTemplateService {
     @RequestMapping(value = "delete_node", method = RequestMethod.POST)
     @Override
     public Response<Integer> deleteNode(@RequestParam Long nodeId) {
-        log.info("删除车型结构树模版节点（草稿） nodeId={}", nodeId);
+        log.info("删除车型结构树模版节点 nodeId={}", nodeId);
 
         return ControllerHelper.execute(() -> {
-            // 使用草稿模式删除节点（级联删除子节点）
-            boolean success = templateService.deleteNodeWithDraft(new TemplateNodeId(nodeId));
-            log.info("删除车型结构树模版节点草稿成功 nodeId={}", nodeId);
-            // 返回1表示成功，0表示失败（保持与原API接口一致）
-            return success ? 1 : 0;
+            // 检查节点所属模板是否是启用版本
+            StructureTemplateNodeEntity node = templateService.findNodeById(new TemplateNodeId(nodeId));
+            if (node == null) {
+                throw new AppException("节点不存在");
+            }
+            if (templateVersionService.isActiveVersion(node.getTemplateId())) {
+                throw new AppException("不能修改当前启用版本，请先创建新版本进行编辑");
+            }
+
+            // 删除节点（级联删除子节点）
+            int deletedCount = templateService.deleteNodeAndChildren(new TemplateNodeId(nodeId));
+            log.info("删除车型结构树模版节点成功 nodeId={}, deletedCount={}", nodeId, deletedCount);
+            return deletedCount;
         }, "删除车型结构树模版节点 nodeId=" + nodeId);
     }
 
     @RequestMapping(value = "enable_node", method = RequestMethod.POST)
     @Override
     public Response<Boolean> enableNode(@RequestParam Long nodeId) {
-        log.info("启用车型结构树模版节点（草稿） nodeId={}", nodeId);
+        log.info("启用车型结构树模版节点 nodeId={}", nodeId);
 
         return ControllerHelper.executeWithFailureData(() -> {
-            // 使用草稿模式启用节点（级联启用子节点）
-            boolean success = templateService.enableNodeWithDraft(new TemplateNodeId(nodeId));
-            log.info("启用车型结构树模版节点草稿成功 nodeId={}", nodeId);
-            return success;
+            StructureTemplateNodeEntity node = templateService.findNodeById(new TemplateNodeId(nodeId));
+            if (node == null) {
+                throw new AppException("节点不存在");
+            }
+            // 检查节点所属模板是否是启用版本
+            if (templateVersionService.isActiveVersion(node.getTemplateId())) {
+                throw new AppException("不能修改当前启用版本，请先创建新版本进行编辑");
+            }
+
+            // 更新当前节点状态为ENABLED（直接更新到数据库）
+            templateService.updateNodeStatus(new TemplateNodeId(nodeId), Status.ENABLED);
+            // 级联更新所有子节点状态
+            List<StructureTemplateNodeEntity> subTree = templateService.findSubTree(new TemplateNodeId(nodeId));
+            for (StructureTemplateNodeEntity childNode : subTree) {
+                if (!childNode.getId().equals(node.getId())) {
+                    templateService.updateNodeStatus(childNode.getId(), Status.ENABLED);
+                }
+            }
+            log.info("启用车型结构树模版节点成功 nodeId={}, 级联节点数={}", nodeId, subTree.size() - 1);
+            return true;
         }, "启用车型结构树模版节点 nodeId=" + nodeId, false);
     }
 
     @RequestMapping(value = "disable_node", method = RequestMethod.POST)
     @Override
     public Response<Boolean> disableNode(@RequestParam Long nodeId) {
-        log.info("禁用车型结构树模版节点（草稿） nodeId={}", nodeId);
+        log.info("禁用车型结构树模版节点 nodeId={}", nodeId);
 
         return ControllerHelper.executeWithFailureData(() -> {
-            // 使用草稿模式禁用节点（级联禁用子节点）
-            boolean success = templateService.disableNodeWithDraft(new TemplateNodeId(nodeId));
-            log.info("禁用车型结构树模版节点草稿成功 nodeId={}", nodeId);
-            return success;
+            StructureTemplateNodeEntity node = templateService.findNodeById(new TemplateNodeId(nodeId));
+            if (node == null) {
+                throw new AppException("节点不存在");
+            }
+            // 检查节点所属模板是否是启用版本
+            if (templateVersionService.isActiveVersion(node.getTemplateId())) {
+                throw new AppException("不能修改当前启用版本，请先创建新版本进行编辑");
+            }
+
+            // 更新当前节点状态为DISABLED（直接更新到数据库）
+            templateService.updateNodeStatus(new TemplateNodeId(nodeId), Status.DISABLED);
+            // 级联更新所有子节点状态
+            List<StructureTemplateNodeEntity> subTree = templateService.findSubTree(new TemplateNodeId(nodeId));
+            for (StructureTemplateNodeEntity childNode : subTree) {
+                if (!childNode.getId().equals(node.getId())) {
+                    templateService.updateNodeStatus(childNode.getId(), Status.DISABLED);
+                }
+            }
+            log.info("禁用车型结构树模版节点成功 nodeId={}, 级联节点数={}", nodeId, subTree.size() - 1);
+            return true;
         }, "禁用车型结构树模版节点 nodeId=" + nodeId, false);
     }
 
     /**
-     * 获取模板详情VO（合并草稿）
+     * 获取模板详情VO
      */
     private TemplateDetailVO getTemplateDetail(TemplateId templateId) {
         Map<String, Object> templateData = templateService.getTemplateWithFullTree(templateId);
         StructureTemplateEntity template = (StructureTemplateEntity) templateData.get("template");
         @SuppressWarnings("unchecked")
         List<StructureTemplateNodeEntity> nodes = (List<StructureTemplateNodeEntity>) templateData.get("nodes");
-        // 合并模板草稿
-        template = templateDraftMerge.merge(template);
-        // 合并节点草稿
-        nodes = templateNodeDraftMerge.mergeList(nodes);
         // 转换为树形结构
         List<TemplateNodeTreeVO> nodeTree = buildNodeTree(nodes);
 
@@ -325,7 +370,7 @@ public class StructureTemplateController implements IStructureTemplateService {
         }
         for (TemplateCreateRequestDTO.NodeCreate nodeDTO : nodes) {
             // 创建当前节点
-            StructureTemplateNodeEntity node = templateService.createNodeWithDraft(
+            StructureTemplateNodeEntity node = templateService.addNode(
                     templateId,
                     parentNodeId,
                     nodeDTO.getNodeName(),
@@ -333,9 +378,7 @@ public class StructureTemplateController implements IStructureTemplateService {
                     nodeDTO.getNodeType(),
                     nodeDTO.getOriginId(),
                     nodeDTO.getSortOrder(),
-                    creator,
-                    CurrentUserContext.sessionId(),
-                    CurrentUserContext.scopeId()
+                    creator
             );
             // 递归处理子节点
             createNodeTree(templateId, node.getId(), nodeDTO.getChildren(), creator);
@@ -346,8 +389,6 @@ public class StructureTemplateController implements IStructureTemplateService {
      * 构建树形结构
      */
     private List<TemplateNodeTreeVO> buildNodeTree(List<StructureTemplateNodeEntity> nodes) {
-        // 先按排序序号排序
-        nodes.sort(Comparator.comparing(StructureTemplateNodeEntity::getSortOrder));
         // 先构建节点映射
         Map<TemplateNodeId, TemplateNodeTreeVO> nodeMap = new HashMap<>();
         for (StructureTemplateNodeEntity node : nodes) {
@@ -373,6 +414,110 @@ public class StructureTemplateController implements IStructureTemplateService {
         }
 
         return rootNodes;
+    }
+
+    @RequestMapping(value = "create_version_from_template", method = RequestMethod.POST)
+    public Response<TemplateDetailVO> createVersionFromTemplate(@RequestParam Long templateId) {
+        log.info("创建新版本 templateId={}", templateId);
+
+        return ControllerHelper.execute(() -> {
+            if (templateId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            StructureTemplateEntity newTemplate = templateVersionService.createNewVersion(
+                    new TemplateId(templateId),
+                    CurrentUserContext.username()
+            );
+            TemplateDetailVO templateDetail = getTemplateDetail(newTemplate.getId());
+            log.info("创建新版本成功 templateId={}, newTemplateId={}, version={}",
+                    templateId, newTemplate.getId().getId(), newTemplate.getVersion());
+            return templateDetail;
+        }, "创建新版本 templateId=" + templateId);
+    }
+
+    @RequestMapping(value = "activate_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> activateVersion(@RequestParam Long templateId) {
+        log.info("启用版本 templateId={}", templateId);
+
+        return ControllerHelper.execute(() -> {
+            if (templateId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            templateVersionService.activateVersion(new TemplateId(templateId));
+            log.info("启用版本成功 templateId={}", templateId);
+            return true;
+        }, "启用版本 templateId=" + templateId);
+    }
+
+    @RequestMapping(value = "get_active_version", method = RequestMethod.GET)
+    @Override
+    public Response<TemplateDetailVO> getActiveVersionByCode(@RequestParam String templateCode) {
+        log.info("根据模板编码查询启用版本 templateCode={}", templateCode);
+
+        return ControllerHelper.execute(() -> {
+            if (StringUtils.isBlank(templateCode)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            java.util.Optional<StructureTemplateEntity> activeVersionOpt = templateVersionService.findActiveVersionByCode(
+                    new TemplateCode(templateCode));
+            if (activeVersionOpt.isEmpty()) {
+                throw new AppException("未找到启用版本 templateCode=" + templateCode);
+            }
+            TemplateDetailVO templateDetail = getTemplateDetail(activeVersionOpt.get().getId());
+            log.info("根据模板编码查询启用版本成功 templateCode={}, templateId={}",
+                    templateCode, activeVersionOpt.get().getId().getId());
+            return templateDetail;
+        }, "根据模板编码查询启用版本 templateCode=" + templateCode);
+    }
+
+    @RequestMapping(value = "find_all_versions", method = RequestMethod.GET)
+    @Override
+    public Response<java.util.List<TemplateBaseVO>> findAllVersions(@RequestParam String templateCode) {
+        log.info("查询模板的所有版本 templateCode={}", templateCode);
+
+        return ControllerHelper.execute(() -> {
+            if (StringUtils.isBlank(templateCode)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            java.util.List<StructureTemplateEntity> allVersions = templateVersionService.findAllVersionsByCode(
+                    new TemplateCode(templateCode));
+            java.util.List<TemplateBaseVO> versionVOs = allVersions.stream()
+                    .map(ToVOConverter::convertToTemplateBaseVO)
+                    .collect(Collectors.toList());
+            log.info("查询模板的所有版本成功 templateCode={}, versionCount={}", templateCode, versionVOs.size());
+            return versionVOs;
+        }, "查询模板的所有版本 templateCode=" + templateCode);
+    }
+
+    @RequestMapping(value = "disable_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> disableVersion(@RequestParam Long templateId) {
+        log.info("禁用版本 templateId={}", templateId);
+
+        return ControllerHelper.execute(() -> {
+            if (templateId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            templateVersionService.disableVersion(new TemplateId(templateId));
+            log.info("禁用版本成功 templateId={}", templateId);
+            return true;
+        }, "禁用版本 templateId=" + templateId);
+    }
+
+    @RequestMapping(value = "delete_version", method = RequestMethod.POST)
+    @Override
+    public Response<Boolean> deleteVersion(@RequestParam Long templateId) {
+        log.info("删除版本 templateId={}", templateId);
+
+        return ControllerHelper.execute(() -> {
+            if (templateId == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            templateVersionService.deleteVersion(new TemplateId(templateId));
+            log.info("删除版本成功 templateId={}", templateId);
+            return true;
+        }, "删除版本 templateId=" + templateId);
     }
 
 }

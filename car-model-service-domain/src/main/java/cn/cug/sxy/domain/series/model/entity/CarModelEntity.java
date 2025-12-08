@@ -12,6 +12,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 
+import java.time.LocalDateTime;
+
 /**
  * @version 1.0
  * @Date 2025/7/21 19:12
@@ -77,6 +79,15 @@ public class CarModelEntity {
      * 编辑状态
      */
     private String editStatus;
+
+    /**
+     * 创建时间
+     */
+    private LocalDateTime createdTime;
+    /**
+     * 更新时间
+     */
+    private LocalDateTime updatedTime;
 
     public static CarModelEntity create(
             String bizId,
